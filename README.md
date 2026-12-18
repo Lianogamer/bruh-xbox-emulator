@@ -4,7 +4,7 @@ Codename für einen systemnahen Xbox-One/Series-Emulator in Rust.
 
 > **Status: Phase 1 POC abgeschlossen, Phase 2 gestartet.** Noch kein kommerzielles Spiel läuft.
 > Ziel ist Voll-Emulation (Hypervisor, Kernel, CPU, GPU, Audio, Devices) — kein HLE-Demo.
-> Siehe [`docs/plan.md`](docs/plan.md).
+> Siehe [`docs/plan.md`](docs/plan.md) und [`docs/research.md`](docs/research.md).
 
 ## Schnellstart
 
@@ -13,28 +13,36 @@ cargo test --workspace --offline
 cargo run -p bruh -- profiles
 cargo run -p bruh -- inspect <datei.xex>
 cargo run -p bruh -- titles
-cargo run -p bruh -- smoke   # WHPX, Windows + Hypervisor Platform erforderlich
-cargo run -p bruh -- trace   # JSONL-Trace
+cargo run -p bruh -- smoke             # WHPX-Payload-Smoketests
+cargo run -p bruh -- trace             # JSONL-Trace
+cargo run -p bruh -- machine-smoke     # Machine+Bus Raw-Dispatch (WHPX)
+cargo run -p bruh -- run debugcall     # einzelner Gast über Machine+Bus
+cargo run -p bruh -- run framebuffer   # Gast-Framebuffer -> bruh_framebuffer.ppm
+cargo run -p bruh -- gdb debugcall 127.0.0.1:1234
+cargo run -p bruh -- gpu-demo out.ppm  # Software-Testpattern
 ```
 
-## Was aktuell funktioniert (POC)
+WHPX-Kommandos erfordern Windows mit aktivierter Hypervisor-Plattform.
+
+## Was aktuell verifiziert ist (POC)
 
 - WHPX-Backend (Windows): Partition + 1 vCPU + 64 KiB RAM, dynamisches Laden von `winhvplatform.dll`
 - Flat-32- und Long-Mode-Gäste (Paging/Identity-Map)
-- MMIO-Write-Exit, IO-Port-Write/Read-Dispatch, HLT
+- MMIO-Write-Exit, IO-Port-Read/Write, HLT
 - Gast-seitiger Framebuffer (32x32 RGBA) + MMIO-Present + PPM-Dump
-- Debugcall-Konvention für eigene Gäste: `OUT 0xFD, AL`
-- Raw-Mode + `Machine`/`Bus`-Dispatch (Device-seitige Behandlung, RIP-Advance)
-- JSONL-Trace, Register-Snapshot, gdbstub-RSP-Skeleton
+- Debugcall-ABI (POC): Port `0xFD` Call/Result, `0xFC` Arg, `0xE9` DebugCon
+- Raw-Mode + `Machine`/`Bus`-Dispatch (Device-seitige Behandlung, RIP-Advance, IO/MMIO-Read-Injektion)
+- JSONL-Trace, Register-Snapshot, minimaler GDB-RSP-TCP-Stub
+- Software-GPU: RGBA8-Framebuffer, Scanout-Metadaten, Testpattern-PPM
 
 ## Struktur
 
 ```text
 apps/bruh             CLI
 crates/bruh-core      Adressen, Bus/Devices, Memory, Profile, Fehlertypen
-crates/bruh-cpu       Backend-Trait, WHPX-Backend, Machine, Trace, gdbstub-Skeleton
+crates/bruh-cpu       Backend-Trait, WHPX-Backend, Machine, Trace, GDB-Stub
 crates/bruh-hv        Hypercall-/Syscall-Modell (IDs pending Research)
-crates/bruh-gpu       PM4-Grundlagen + Software-Framebuffer/PPM
+crates/bruh-gpu       PM4-Grundlagen + Software-Framebuffer/Scanout/PPM
 crates/bruh-loader    Package-Erkennung (XEX/XVC/Homebrew)
 crates/bruh-compat    Kompatibilitätsdatenbank (TSV + SQLite-Schema)
 compat/               Schema und Beispieldaten

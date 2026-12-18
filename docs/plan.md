@@ -3,13 +3,9 @@
 > Codename: **Bruh**. Ziel: systemnahe Emulation der Xbox-One-Familie inkl. Hypervisor, Kernel,
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-18.
 >
-> **Fortschritt:** Phase 0 und Phase 1 (POC-Abschluss) stehen unter
-> `C:\Users\Liam\Desktop\Bruh - Xbox emulator`: Rust-Workspace, Hardware-Profile,
-> CPU-Backend-Trait, Hypercall-/PM4-Platzhalter, Package-Erkennung, Compat-TSV.
-> `cargo test --workspace --offline` → 36 Tests grün. WHPX-Smokes laufen auf echter
-> Hardware (Windows 11 25H2, Build 26200): Flat-32 MMIO+HLT, Long-64 MMIO+HLT
-> (Identity-Mapping/Paging), I/O-Port-Out+HLT, gast-seitig gezeichneter Framebuffer+MMIO-Present.
-> Trace als JSONL: `bruh trace`. Offene Findings: `docs/research.md`.
+> **Fortschritt:** Phase 0 steht. Phase 1 (POC) ist auf echter Windows-Hardware verifiziert.
+> Phase 2 ist gestartet (Machine/Bus-Dispatch, Debugcall-ABI, minimaler GDB-Stub, erste GPU/Present-Grundlagen).
+> Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
 
@@ -22,10 +18,10 @@
 | Host (sekundär) | Linux → KVM + Vulkan; macOS → Hypervisor.framework + MoltenVK |
 | Sprache | Rust für Core/Device-Model; C++/HLSL nur dort, wo Shader-Tooling zwingend ist |
 | Vorbild | Xenia (Xenos-GPU), RPCS3, vkd3d-proton (DXIL→SPIR-V), QEMU (Device-Modelle) |
-| Aufwand | **3–5 Personenjahre** für breite Kompatibilität; ersteeinfache Titel realistisch nach 6–12 Monaten mit erfahrenem Team |
+| Aufwand | **3–5 Personenjahre** für breite Kompatibilität; erste einfache Titel realistisch nach 6–12 Monaten mit erfahrenem Team |
 
 **Ehrlichkeit vorweg:** „Voll-Emulation" bei dieser Plattform ist ein Mehrjahresprojekt. Der Plan
-ist so gebaut, dass jeder Phase ein *belegbares* Exit-Kriterium hat — es gibt keinen Punkt, an dem
+ist so gebaut, dass jede Phase ein *belegbares* Exit-Kriterium hat — es gibt keinen Punkt, an dem
 „fertig" behauptet wird, ohne dass echte Titel laufen.
 
 ---
@@ -51,14 +47,14 @@ ist so gebaut, dass jeder Phase ein *belegbares* Exit-Kriterium hat — es gibt 
 | Modul | Verantwortung | Technische Richtung |
 |---|---|---|
 | `loader` | XEX/XVC-Pakete, TOC, Signatur-Checks, Nutzer-Keys | Rust, eigene Parser, kein Key-Material im Repo |
-| `cpu` | Near-native x86_64-Ausführung, VM-Exit-Handling | WHPX / KVM / Hypervisor.framework; DBT-Fallback (TCG-ähnlich) für Sonderfälle |
+| `cpu` | Near-native x86_64-Ausführung, VM-Exit-Handling | WHPX / KVM / Hypervisor.framework; Debug-Interpreter nur als Fallback |
 | `mmu` | Guest-Physical-Memory, SLAT/EPT, TLB-Semantik, ESRAM/Flash-Fenster | Host-SLAT + Shadow-Strukturen |
-| `hv` | Xenon-Hypervisor-Semantik: Partitionen, Hypercalls, Objects, Events | Rust, explizites Syscall-Dispatch-Table |
-| `kernel` | Game-OS-Kernel: Threads, Scheduler, Heap, File/Object-Namespaces | Rust, seL4-artige Capability-Ideen aus `Designat` wiederverwenden |
+| `hv` | Xenon-Hypervisor-Semantik: Partitionen, Hypercalls, Objects, Events | Rust, explizites Dispatch-Table |
+| `kernel` | Game-OS-Kernel: Threads, Scheduler, Heap, File/Object-Namespaces | Rust, Capability/Handle-Modell |
 | `devices` | Southbridge, PCI, USB3, SATA, Network, Audio-DSP, HDMI, Controller | Trait-basierte Device-Modelle, MMIO-Register-Maps |
 | `gpu` | PM4-Ringbuffer, Command-Processor, Shader-Übersetzung, Ressourcen | DXBC/DXIL → SPIR-V (vkd3d-Ansatz), GCN/RDNA detailgenau |
 | `gfx-backend` | Present, Swapchain, Sync, Frame-Capture | D3D12 (Windows), Vulkan (Linux) |
-| `audio` | Audio-DSP + XAudio-ähnliche HLE | Rust + PortAudio/WASAPI |
+| `audio` | Audio-DSP + XAudio-ähnliche HLE | Rust + WASAPI/PipeWire |
 | `debug` | gdbstub, Instruktions-/Syscall-/GPU-Trace, UI | Rust, optional egui/eframe |
 | `compat` | Testmatrix, Golden-Frames, Issue-Tracker-Schema | JSON/SQLite + CI |
 
@@ -80,6 +76,8 @@ Debug-/Fallback-Backend erhalten.
 
 **Exit:** Research-Doc + entschiedene Host-Backends + CI läuft grün.
 
+**Status:** Repo/Workspace/Docs/Compat-Schema stehen. CI/License/Lizenz-Audit noch offen.
+
 ### Phase 1 — CPU & Boot (1–3 Monate)
 - WHPX/KVM-Guest mit 64-Bit-Modus, Page-Tables, Interrupts (APIC/LAPIC).
 - Guest-Physischer Adressraum, MMIO-Abfang, erster Framebuffer-Output.
@@ -89,27 +87,29 @@ Debug-/Fallback-Backend erhalten.
 **Exit:** Ein selbstgebautes Test-Binary bootet, schreibt Text in den Framebuffer und
 löst einen kontrollierten Hypercall aus; Trace reproduzierbar.
 
-**Stand (2026-12-18): Phase 1 POC abgeschlossen.** `crates/bruh-cpu/src/whpx/` erzeugt eine
-WHPX-Partition mit 1 VCPU und 64 KiB RAM, lädt die WHPX-API dynamisch und führt POC-Gäste aus:
-- Flat-32 MMIO+HLT: `Exit: Halted`, MMIO-Write `0xdeadbeef` an GPA `0x10000`, `RIP=0x700c`.
-- Long-64 MMIO+HLT (Paging/Identity-Map): gleicher MMIO-Write, `RIP=0x7011`.
-- Flat-32 I/O-Port+HLT: `out 0x42, al` → IO-Write Port `0x42` Wert `0x7f`, `RIP=0x7005`.
-- Flat-32 Framebuffer-Gast: zeichnet selbst RGBA-Balken in `0x4000`, signalisiert Present via MMIO, HLT.
+**Status (POC abgeschlossen, 2026-12-18, Windows 11 25H2 / Build 26200):**
+- WHPX-Backend (`bruh-cpu::whpx`): Partition + 1 vCPU + 64 KiB RAM, dynamisches Laden von `winhvplatform.dll`.
+- Gäste verifiziert: Flat-32 MMIO+HLT, Long-64 MMIO+HLT (Identity-Mapping/Paging), Flat-32 IO-Port-Out+HLT, Flat-32 Debugcall (`OUT 0xFD,AL`), Framebuffer-Gast (RGBA-Balken in `0x4000` + MMIO-Present + HLT).
+- Debug/Trace: `read_guest`/`write_guest`, Register-Snapshot, `step()`, JSONL-Trace (`bruh trace`), gdbstub-RSP-Skeleton.
+- Framebuffer-PPM-Dump aus Gast-RAM (`bruh-cpu` Beispiel).
 
-Ebenfalls vorhanden: `read_guest`/`write_guest`, `CpuSnapshot`/Register-Dump, Single-Step (`step()`),
-JSONL-Trace (`bruh trace`), gdbstub-RSP-Skeleton (`bruh-cpu::gdbstub`), Framebuffer-PPM-Dump.
+**Noch offen in Phase 1:** KVM/Hypervisor.framework, voller APIC/Interrupt-Timer, VMCALL/Hypercall-Exit (nackte WHPX-Partition liefert `UnrecoverableException`; eigener Gast nutzt IO/MMIO-Protokoll), robuster Instruktions-Decoder.
 
-**Bewusst offen (Phase 2/Follow-up):** KVM/Hypervisor.framework-Backend, voller APIC/Interrupt-Timer,
-vollständiger gdbstub-Server (TCP, Memory-Write, Breakpoints), VMCALL-Hypercall auf nackter
-WHPX-Partition (liefert aktuell UnrecoverableException; eigener Gast nutzt IO-Port/MMIO-Protokoll).
-
-### Phase 2 — Hypervisor & Kernel-Syscalls (2–4 Monate)
+### Phase 2 — Hypervisor & Kernel-Syscalls (2–4 Monate, gestartet)
 - Objektmodell (Threads, Events, Semaphores, File-Handles, Address-Spaces).
 - Syscall-Dispatch mit ABI-konformen Strukturen; Heap- und Thread-Management.
-- Host-OS-/System-OS-/Game-OS-Partitionen modellieren (mindestens Game-OS äquivalent).
+- Host-OS-/System-OS-/Game-OS-Partitionen modellieren (mindestens Game-OS Äquivalent).
 - Syscall-Fuzzing gegen die Spec, Regression-Suite.
 
 **Exit:** Ein Homebrew-Programm nutzt Threads, Events, Dateien und Allokation — ohne echte GPU.
+
+**Status (gestartet):**
+- `bruh-core::bus`: `MmioDevice`/`IoDevice`/`Bus`/`BusResult`, `DebugPort` (0xFD), `DebugCon` (0xE9), `PresentMmio` (0x10000) inkl. Scanout-Metadaten.
+- `bruh-cpu::machine`: `Machine<B>` steppt Backend, dispatcht MMIO/IO-Exits an Bus, injiziert Read-Ergebnisse (IO/MMIO) und avanciert RIP bei Raw-Mode.
+- WHPX-Backend Raw-Mode: `set_auto_handle(false)`; Exit liefert `instruction_len`/Werte; MMIO-Read/Store-Decode (minimal, generalisiert) für Dispatch.
+- Debugcall-ABI (POC): `OUT 0xFD,AL` Call-ID, `IN 0xFD` Result, `OUT/IN 0xFC` arg0, `OUT 0xE9` DebugCon; Calls `Nop/Ping/GetApiVersion/EchoArg`.
+- GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`, `p`, `Z0/z0` Breakpoint-Liste; CLI `bruh gdb <guest> [addr]`.
+- CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`.
 
 ### Phase 3 — Erste Grafik (3–6 Monate)
 - PM4-Ringbuffer parsen, Command-Buffer-Dekodierung, Draw-Calls nach D3D12/Vulkan.
@@ -119,6 +119,8 @@ WHPX-Partition (liefert aktuell UnrecoverableException; eigener Gast nutzt IO-Po
 
 **Exit:** Ein Homebrew-Demo rendert ein stabil gezeichnetes Bild mit Shader + Textur;
 Golden-Frame-Vergleich im CI.
+
+**Vorarbeit vorhanden:** `bruh-gpu` hat RGBA8-Framebuffer, PPM-Dump, `Scanout`, Testpattern (`gpu-demo`), PM4-Header/PacketType-Stub.
 
 ### Phase 4 — Devices, Input, Audio, Storage (2–4 Monate)
 - USB-Controller + HID: Xbox-One-Controller (kabelgebunden zuerst, Wireless später).
@@ -167,7 +169,7 @@ Golden-Frame-Vergleich im CI.
 | Zeit | Meilenstein | Sichtbares Ergebnis |
 |---|---|---|
 | Woche 1–4 | Phase 0 | Research-Doc, Repo, CI |
-| Monat 2–3 | Phase 1 | Text im Framebuffer, Trace, gdbstub |
+| Monat 2–3 | Phase 1 | Text/Framebuffer im Gast, Trace, gdbstub |
 | Monat 4–7 | Phase 2 | Homebrew mit Threads/Dateien |
 | Monat 8–13 | Phase 3 | Shader + Textur auf Schirm |
 | Monat 14–17 | Phase 4 | Controller + Audio + Storage |
@@ -192,7 +194,7 @@ Golden-Frame-Vergleich im CI.
 | Risiko | Impact | Mitigation |
 |---|---|---|
 | DXBC/DXIL → SPIR-V bei Custom-Extensions | Hoch | Früh tiny Shader-Korpus sammeln; vkd3d-Pfad forken statt neu bauen |
-| Hypervisor-Semantik unvollständig dokumentiert | Hoch | Black-Box-Tracing auf echter Konsole (eigene Hardware), Syscall-Fuzzing |
+| Hypervisor-Semantik unvollständig dokumentiert | Hoch | Black-Box-Tracing auf eigener Hardware, Syscall-Fuzzing |
 | DX11/12-Kernel-Besonderheiten | Hoch | HLE für API, LLE nur für Geräte; Feature-Flags pro Titel |
 | Key-/Package-Formate variieren | Mittel | Loader plugin-artig, Versionen pro SDK-Build |
 | Series X|S doppelter Aufwand | Mittel | Gemeinsame CPU/GPU-Basis, getrennte `profile`-Module |
@@ -201,21 +203,22 @@ Golden-Frame-Vergleich im CI.
 
 ---
 
-## 8. Nächste Schritte
+## 8. Nächste Schritte (konkret)
 
-**Erledigt:** Workspace, Research-Doc, WHPX-POC (Flat/Long/MMIO/IO/Framebuffer-Gast),
-Register-Snapshot, JSONL-Trace, gdbstub-Skeleton, Bus/DebugPort-Skeleton, Debugcall-Konvention (Port 0xFD),
-Compat-Schema, Windows-first.
+### Sofort (Phase 2 fortsetzen)
+1. **Machine/Bus als Standardlaufbahn:** `bruh run/gdb` und Smokes auf gemeinsamen Machine-Pfad bringen (Backend-auto_handle vs. Raw-Dispatch klar trennen; Devices im Raw-Pfad vollständig).
+2. **MMIO/Instruktions-Decode robuster:** mehr Opcodes (u. a. `0x89/0x8A/0x8B` Schreib/Lesepfade, SIB, REX.RBX, `0xC7` mit REX.W/16-bit), Fehler sauber melden, Tests pro Opcode-Form.
+3. **Debugcall-ABI v0.2:** Register-Args (RBX/RCX/RDX) zusätzlich zum Port-Arg, strukturierte Return-Codes, Dokument als `docs/abi.md`.
+4. **GDB-Stub ausbauen:** `P` (Reg-Write), vollständigeres x86_64-Register-Mapping (WHPX-IDs), Breakpoint-Semantik bei stehendem RIP, Interrupt/Ctrl-C, optional Step/Continue über `Machine+Bus`.
+5. **Present/Scanout-MMIO:** Registerlayout (GPA/Width/Height/Pitch/Trigger) statt hart kodiert; Dump/Present-Event über Device.
 
-**Nächste Schritte (Phase 2):**
-1. **Machine/Bus-Dispatch vervollständigen:** WHPX-Raw-Mode existiert (`set_auto_handle(false)`, `Machine` dispatcht + advance RIP; verifiziert mit Debugcall+MMIO). IO/MMIO-Read-Injektion funktioniert (minimaler Decoder). Als Nächstes: Instruktions-Dekodierung generalisieren (mehr Opcodes/ModRM/SIB/Operandgrößen), MMIO-Read für mehr Registerbreiten, Devices nicht nur loggen.
-2. **Gast-Hypercall-Protokoll:** Debugcall-Port `0xFD` ist als Konstante/Enum (`DebugCall`) formalisiert (`Ping/GetApiVersion/EchoArg`) inkl. Read-Back (`IN` auf 0xFD), Arg-Port `0xFC` (write/read arg0) und DebugCon (0xE9); `bruh run <guest>`/`machine-smoke` führen Gäste über Machine+Bus aus (WHPX-ABI-Smokes: `debugcall-abi`, `debugcall-arg`). Als Nächstes: Arg-Register-Konvention (EBX/ECX/EDX) statt/zusätzlich Port, strukturierte Return-Codes, DebugCon/Present als Standardgeräte im Run-Pfad.
-3. **gdbstub-Server:** Minimaler TCP-GDB-RSP-Stub vorhanden (`serve` + Paket-Framing + `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported`/`qAttached`) über `Backend`-Trait; CLI `bruh gdb <guest> [addr]` (realer TCP-Smoke: Antwort `$S05#b8`). Als Nächstes: Breakpoints/Watchpoints, bessere Register-Map (`p`/`P`), Step/Continue über Machine+Bus, Interrupt/Ctrl-C.
-4. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events.
-5. **KVM-Backend (Linux)** parallel zum WHPX-Pfad über dasselbe Backend-Trait.
-6. **Syscall-Objektmodell** (Handles, Threads, Events, Heap) mit Test-Gästen.
+### Danach
+6. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events.
+7. **KVM-Backend (Linux)** parallel zum WHPX-Pfad über dasselbe Backend-Trait.
+8. **Syscall-Objektmodell** (Handles, Threads, Events, Heap) mit Test-Gästen.
+9. **Loader-Realitätspfad:** XVD/XVC/XEX-Header lesen (nur nutzerbereitgestellte Dateien), keine Keys im Repo.
 
-**Deine Entscheidungen stehen noch aus:**
+### Offene Entscheidungen
 - Teamgröße / Zeitbudget pro Woche?
 - Referenztitel für Phase 5 (ein einfacher, legal eigener Titel)?
 - Series X|S von Anfang an mitdenken oder erst nach Phase 5?
@@ -226,5 +229,5 @@ Compat-Schema, Windows-first.
 
 Der Reiz an dieser Plattform ist, dass Host und Guest **beide x86_64** sind — das ist der große
 Vorteil gegenüber Xenia/RPCS3. Die eigentliche Arbeit liegt nicht in der CPU, sondern im
-**Hypervisor-, Kernel- und GPU-API-Abgleich**. Deshalb investieren wir früh in Trace, Compat-DB
-und Shader-Übersetzung statt in einen schnellen CPU-Core, der später alles blockiert.
+**Hypervisor-, Kernel- und GPU-API-Abgleich**. Deshalb investieren wir früh in Trace, Debug,
+Bus/Device-Modelle und reproduzierbare Test-Gäste statt in einen schnellen, aber undurchsichtigen Pfad.
