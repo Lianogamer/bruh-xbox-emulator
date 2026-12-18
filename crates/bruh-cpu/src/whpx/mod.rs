@@ -148,50 +148,134 @@ fn reg_from_index(index: u8) -> Option<u32> {
 fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
     let mut i = 0usize;
     let mut has_rex = false;
+    let mut operand16 = false;
     while i < available.min(bytes.len()) {
         match bytes[i] {
-            0x66 | 0x67 | 0xf0 | 0xf2 | 0xf3 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => i += 1,
+            0x66 => { operand16 = true; i += 1; }
+            0x67 | 0xf0 | 0xf2 | 0xf3 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
             0x40..=0x4f => { has_rex = true; i += 1; }
             _ => break,
         }
     }
     let op = *bytes.get(i)?;
     let rest = |n: usize| -> Option<u8> { Some((i + n) as u8) };
+    let modrm_len = |at: usize| -> Option<usize> {
+        let modrm = *bytes.get(at)?;
+        let modbits = modrm >> 6;
+        let rm = modrm & 7;
+        let sib = modbits != 3 && rm == 4;
+        let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
+        Some(1 + if sib { 1 } else { 0 } + disp)
+    };
     match op {
         0xa0 | 0xa2 | 0xe4 | 0xe6 => rest(2), // + imm8
-        0xa1 | 0xa3 if !has_rex => rest(5),     // moffs32
-        0xa1 | 0xa3 => rest(9),                 // moffs64 with REX.W (approx, rare)
+        0xa1 | 0xa3 if has_rex => rest(9),      // moffs64 with REX.W (approx)
+        0xa1 | 0xa3 => rest(5),                  // moffs16/32
         0xc7 => {
-            let modrm = *bytes.get(i + 1)?;
-            let modbits = modrm >> 6;
-            let rm = modrm & 7;
-            let sib = modbits != 3 && rm == 4;
-            let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
-            let imm = 4;
-            let base = 2 + if sib { 1 } else { 0 } + disp + imm;
-            rest(base)
+            let ml = modrm_len(i + 1)?;
+            let imm = if operand16 { 2 } else { 4 };
+            rest(1 + ml + imm)
         }
         0x88..=0x8b => {
-            let modrm = *bytes.get(i + 1)?;
-            let modbits = modrm >> 6;
-            let rm = modrm & 7;
-            let sib = modbits != 3 && rm == 4;
-            let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
-            rest(2 + if sib { 1 } else { 0 } + disp)
+            let ml = modrm_len(i + 1)?;
+            rest(1 + ml)
+        }
+        0x0f => {
+            let op2 = *bytes.get(i + 1)?;
+            match op2 {
+                0xb6 | 0xb7 | 0xbe | 0xbf => {
+                    let ml = modrm_len(i + 2)?;
+                    rest(2 + ml)
+                }
+                _ => None,
+            }
         }
         0xf4 => rest(1),
         _ => None,
     }
 }
 
-fn decode_load_destination(bytes: &[u8]) -> Option<(u32, u8)> {
+fn modrm_parts(bytes: &[u8], at: usize) -> Option<(u8, u8, u8)> {
+    let modrm = *bytes.get(at)?;
+    Some((modrm >> 6, (modrm >> 3) & 7, modrm & 7))
+}
+
+fn decode_store_source(bytes: &[u8]) -> Option<(StoreSource, u8)> {
     let mut i = 0usize;
     let mut rex = 0u8;
+    let mut operand16 = false;
     while i < bytes.len() {
         let b = bytes[i];
         match b {
-            0x66 | 0x67 | 0xf2 | 0xf3 => { i += 1; continue; }
-            0x40..=0x4f => { rex = b; i += 1; continue; }
+            0x66 => { operand16 = true; i += 1; }
+            0x67 | 0xf2 | 0xf3 | 0xf0 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
+            0x40..=0x4f => { rex = b; i += 1; }
+            _ => break,
+        }
+    }
+    let opcode = *bytes.get(i)?;
+    match opcode {
+        0x88 => {
+            let (_modbits, reg, _rm) = modrm_parts(bytes, i + 1)?;
+            let reg = reg | if rex & 0x04 != 0 { 8 } else { 0 };
+            Some((StoreSource::Reg(reg_from_index(reg)?), 1))
+        }
+        0x89 => {
+            let (_modbits, reg, _rm) = modrm_parts(bytes, i + 1)?;
+            let reg = reg | if rex & 0x04 != 0 { 8 } else { 0 };
+            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
+            Some((StoreSource::Reg(reg_from_index(reg)?), size))
+        }
+        0xc6 => {
+            let ml = modrm_len_at(bytes, i + 1)?;
+            let imm = *bytes.get(i + 1 + ml)? as u64;
+            Some((StoreSource::Imm(imm), 1))
+        }
+        0xc7 => {
+            let ml = modrm_len_at(bytes, i + 1)?;
+            let imm_off = i + 1 + ml;
+            let size = if operand16 { 2u8 } else { 4u8 };
+            let imm = if operand16 {
+                u16::from_le_bytes(bytes.get(imm_off..imm_off + 2)?.try_into().ok()?) as u64
+            } else {
+                u32::from_le_bytes(bytes.get(imm_off..imm_off + 4)?.try_into().ok()?) as u64
+            };
+            Some((StoreSource::Imm(imm), size))
+        }
+        0xa2 => Some((StoreSource::Reg(api::REG_RAX), 1)),
+        0xa3 => {
+            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
+            Some((StoreSource::Reg(api::REG_RAX), size))
+        }
+        _ => None,
+    }
+}
+
+fn modrm_len_at(bytes: &[u8], at: usize) -> Option<usize> {
+    let modrm = *bytes.get(at)?;
+    let modbits = modrm >> 6;
+    let rm = modrm & 7;
+    let sib = modbits != 3 && rm == 4;
+    let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
+    Some(1 + if sib { 1 } else { 0 } + disp)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoreSource {
+    Reg(u32),
+    Imm(u64),
+}
+
+fn decode_load_destination(bytes: &[u8]) -> Option<(u32, u8)> {
+    let mut i = 0usize;
+    let mut rex = 0u8;
+    let mut operand16 = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match b {
+            0x66 => { operand16 = true; i += 1; }
+            0x67 | 0xf2 | 0xf3 | 0xf0 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
+            0x40..=0x4f => { rex = b; i += 1; }
             _ => break,
         }
     }
@@ -205,13 +289,31 @@ fn decode_load_destination(bytes: &[u8]) -> Option<(u32, u8)> {
         0x8b => {
             let modrm = *bytes.get(i + 1)?;
             let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
-            let size = if rex & 0x08 != 0 { 8 } else { 4 };
+            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
             Some((reg_from_index(reg)?, size))
         }
-        0xa0 => Some((REG_RAX, 1)),
+        0xa0 => Some((api::REG_RAX, 1)),
         0xa1 => {
-            let size = if rex & 0x08 != 0 { 8 } else { 4 };
-            Some((REG_RAX, size))
+            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
+            Some((api::REG_RAX, size))
+        }
+        0x0f => {
+            let op2 = *bytes.get(i + 1)?;
+            match op2 {
+                0xb6 | 0xbe => { // movzx/movsx r, r/m8
+                    let modrm = *bytes.get(i + 2)?;
+                    let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
+                    let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
+                    Some((reg_from_index(reg)?, size))
+                }
+                0xb7 | 0xbf => { // movzx/movsx r, r/m16
+                    let modrm = *bytes.get(i + 2)?;
+                    let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
+                    let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
+                    Some((reg_from_index(reg)?, size))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -567,14 +669,17 @@ impl WhpxBackend {
         if !self.auto_handle {
             let mut value = 0u64;
             let mut size = 4u8;
+            let instruction = &self.last_instruction_bytes[..byte_count.min(16)];
             if write {
-                let instruction = &bytes[4..4 + byte_count.min(16)];
-                if instruction.first() == Some(&0xc7) && instruction.get(1) == Some(&0x00) {
-                    value = u32::from_le_bytes(
-                        instruction[2..6].try_into().expect("4 Bytes Immediate"),
-                    ) as u64;
-                    size = 4;
+                if let Some((src, sz)) = decode_store_source(instruction) {
+                    size = sz;
+                    value = match src {
+                        StoreSource::Imm(v) => v,
+                        StoreSource::Reg(reg) => self.read_reg_u64(reg).unwrap_or(0),
+                    };
                 }
+            } else if let Some((_reg, sz)) = decode_load_destination(instruction) {
+                size = sz;
             }
             return Ok(ExitReason::Mmio {
                 addr: gpa,
@@ -721,5 +826,64 @@ impl Backend for WhpxBackend {
             }
         }
         Ok(ExitReason::BudgetExhausted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_len_a1_moffs32() {
+        let bytes = [0xA1, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(5));
+    }
+
+    #[test]
+    fn decode_len_c7_disp32_imm32() {
+        let bytes = [0xC7, 0x00, 0xEF, 0xBE, 0xAD, 0xDE];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(6));
+    }
+
+    #[test]
+    fn decode_len_movzx_load() {
+        let bytes = [0x0F, 0xB6, 0x05, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(7));
+    }
+
+    #[test]
+    fn decode_load_a1_eax() {
+        let bytes = [0xA1, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_RAX, 4)));
+    }
+
+    #[test]
+    fn decode_load_8b_eax_disp32() {
+        let bytes = [0x8B, 0x05, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_RAX, 4)));
+    }
+
+    #[test]
+    fn decode_load_movzx_byte() {
+        let bytes = [0x0F, 0xB6, 0x05, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_RAX, 4)));
+    }
+
+    #[test]
+    fn decode_store_c7_imm32() {
+        let bytes = [0xC7, 0x00, 0xEF, 0xBE, 0xAD, 0xDE];
+        match decode_store_source(&bytes) {
+            Some((StoreSource::Imm(v), 4)) => assert_eq!(v, 0xDEAD_BEEF),
+            other => panic!("unexpected: {:?}", other.map(|(s, sz)| (matches!(s, StoreSource::Imm(_)), sz))),
+        }
+    }
+
+    #[test]
+    fn decode_store_89_eax() {
+        let bytes = [0x89, 0x05, 0x00, 0x00, 0x01, 0x00]; // mov [disp32], eax
+        match decode_store_source(&bytes) {
+            Some((StoreSource::Reg(reg), 4)) => assert_eq!(reg, api::REG_RAX),
+            other => panic!("unexpected: {:?}", other.map(|(s, sz)| (matches!(s, StoreSource::Reg(_)), sz))),
+        }
     }
 }
