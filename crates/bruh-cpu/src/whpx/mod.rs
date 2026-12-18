@@ -72,6 +72,8 @@ pub enum WhpxGuestMode {
     Flat32Io,
     /// Flacher Protected Mode. OUT an Debug-Port 0xFD (eigene Hypercall-Konvention).
     Flat32DebugCall,
+    /// Flacher Protected Mode. Debugcall GetApiVersion + Read-Back + DebugCon-Emit.
+    Flat32DebugCallAbi,
     /// Flacher Protected Mode. Zeichnet 32x32-RGBA in RAM und signalisiert Present via MMIO.
     Flat32Framebuffer,
 }
@@ -84,6 +86,7 @@ impl WhpxGuestMode {
             Self::Flat32Hypercall => GuestMode::Flat32Hypercall,
             Self::Flat32Io => GuestMode::Flat32Io,
             Self::Flat32DebugCall => GuestMode::Flat32DebugCall,
+            Self::Flat32DebugCallAbi => GuestMode::Flat32DebugCallAbi,
             Self::Flat32Framebuffer => GuestMode::Flat32Framebuffer,
         }
     }

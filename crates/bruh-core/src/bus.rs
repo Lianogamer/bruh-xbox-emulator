@@ -102,11 +102,15 @@ pub const DEBUGCALL_PORT: u16 = 0x00fd;
 pub const DEBUGCON_PORT: u16 = 0x00e9;
 
 /// Minimaler Debugcall-Vertrag für eigene Testgäste (Port 0xFD).
-/// AL = Funktions-ID (Low-Byte des IO-Writes).
+/// - OUT 0xFD, AL: Funktions-ID (Low-Byte) auslösen.
+/// - IN  AL/AX/EAX, 0xFD: letztes Debugcall-Ergebnis lesen.
+///
+/// Args/Return-Register-Konvention (für spätere Gäste): AL=Fn, EBX/ECX/EDX=args, EAX=return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugCall {
     Nop,
     Ping,
+    GetApiVersion,
     Unknown(u8),
 }
 
@@ -115,7 +119,17 @@ impl DebugCall {
         match v {
             0x00 => Self::Nop,
             0x01 => Self::Ping,
+            0x02 => Self::GetApiVersion,
             other => Self::Unknown(other),
+        }
+    }
+
+    pub fn id(self) -> u8 {
+        match self {
+            Self::Nop => 0x00,
+            Self::Ping => 0x01,
+            Self::GetApiVersion => 0x02,
+            Self::Unknown(v) => v,
         }
     }
 }
@@ -124,6 +138,7 @@ impl DebugCall {
 #[derive(Default)]
 pub struct DebugPort {
     pub writes: Vec<(u16, u32, u8)>,
+    pub last_result: u32,
 }
 
 impl IoDevice for DebugPort {
@@ -134,7 +149,21 @@ impl IoDevice for DebugPort {
     fn io_write(&mut self, port: u16, size: u8, value: u32) -> Result<BusResult> {
         if port == DEBUGCALL_PORT {
             self.writes.push((port, value, size));
+            let call = DebugCall::from_u8((value & 0xff) as u8);
+            self.last_result = match call {
+                DebugCall::Nop => 0,
+                DebugCall::Ping => 0xB000_0001,      // "BRUH" ping ack v1
+                DebugCall::GetApiVersion => 0x0000_0001,
+                DebugCall::Unknown(_) => 0xffff_ffff,
+            };
             return Ok(BusResult::Handled(0));
+        }
+        Ok(BusResult::Unhandled)
+    }
+
+    fn io_read(&mut self, port: u16, _size: u8) -> Result<BusResult> {
+        if port == DEBUGCALL_PORT {
+            return Ok(BusResult::Handled(self.last_result as u64));
         }
         Ok(BusResult::Unhandled)
     }
@@ -247,5 +276,13 @@ mod tests {
         let _ = port.io_write(DEBUGCALL_PORT, 1, 0xff).unwrap();
         let calls: Vec<_> = port.calls().collect();
         assert_eq!(calls, vec![DebugCall::Ping, DebugCall::Unknown(0xff)]);
+    }
+
+    #[test]
+    fn debugcall_read_gibt_letztes_resultat() {
+        let mut bus = Bus::new();
+        bus.add_io(Box::new(DebugPort::default()));
+        assert_eq!(bus.io_write(DEBUGCALL_PORT, 1, DebugCall::GetApiVersion.id() as u32).unwrap(), BusResult::Handled(0));
+        assert_eq!(bus.io_read(DEBUGCALL_PORT, 4).unwrap(), BusResult::Handled(0x0000_0001));
     }
 }

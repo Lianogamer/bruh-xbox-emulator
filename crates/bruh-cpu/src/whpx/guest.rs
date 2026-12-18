@@ -50,6 +50,16 @@ pub(super) const PAYLOAD_FLAT32_DEBUGCALL: &[u8] = &[
     0xf4, // hlt
 ];
 
+/// Flat-32: Debugcall GetApiVersion + Read-Back + DebugCon-Emit + HLT.
+/// out 0xFD,al (fn=2) ; in al,0xFD ; out 0xE9,al ; hlt
+pub(super) const PAYLOAD_FLAT32_DEBUGCALL_ABI: &[u8] = &[
+    0xb0, 0x02, // mov al, 2 (GetApiVersion)
+    0xe6, 0xfd, // out 0xfd, al
+    0xe4, 0xfd, // in  al, 0xfd
+    0xe6, 0xe9, // out 0xe9, al
+    0xf4,       // hlt
+];
+
 
 /// Länge der Store-Instruktion, die den MMIO-Exit auslöst.
 pub(super) const STORE_LEN: u64 = 6;
@@ -61,6 +71,7 @@ pub(super) enum GuestMode {
     Flat32Hypercall,
     Flat32Io,
     Flat32DebugCall,
+    Flat32DebugCallAbi,
     Flat32Framebuffer,
 }
 
@@ -72,6 +83,7 @@ impl GuestMode {
             Self::Flat32Hypercall => PAYLOAD_FLAT32_HYPERCALL.to_vec(),
             Self::Flat32Io => PAYLOAD_FLAT32_IO.to_vec(),
             Self::Flat32DebugCall => PAYLOAD_FLAT32_DEBUGCALL.to_vec(),
+            Self::Flat32DebugCallAbi => PAYLOAD_FLAT32_DEBUGCALL_ABI.to_vec(),
             Self::Flat32Framebuffer => build_framebuffer_payload(),
         }
     }
@@ -185,6 +197,14 @@ mod tests {
     #[test]
     fn debugcall_payload_ist_erwartet() {
         assert_eq!(PAYLOAD_FLAT32_DEBUGCALL, &[0xb0, 0x01, 0xe6, 0xfd, 0xf4]);
+    }
+
+    #[test]
+    fn debugcall_abi_payload_ist_erwartet() {
+        assert_eq!(
+            PAYLOAD_FLAT32_DEBUGCALL_ABI,
+            &[0xb0, 0x02, 0xe6, 0xfd, 0xe4, 0xfd, 0xe6, 0xe9, 0xf4]
+        );
     }
 
     #[test]
