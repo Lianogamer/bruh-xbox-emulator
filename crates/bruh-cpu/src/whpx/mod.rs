@@ -74,6 +74,8 @@ pub enum WhpxGuestMode {
     Flat32DebugCall,
     /// Flacher Protected Mode. Debugcall GetApiVersion + Read-Back + DebugCon-Emit.
     Flat32DebugCallAbi,
+    /// Flacher Protected Mode. Debugcall Arg-Port + EchoArg + DebugCon-Emit.
+    Flat32DebugCallArg,
     /// Flacher Protected Mode. Zeichnet 32x32-RGBA in RAM und signalisiert Present via MMIO.
     Flat32Framebuffer,
 }
@@ -87,6 +89,7 @@ impl WhpxGuestMode {
             Self::Flat32Io => GuestMode::Flat32Io,
             Self::Flat32DebugCall => GuestMode::Flat32DebugCall,
             Self::Flat32DebugCallAbi => GuestMode::Flat32DebugCallAbi,
+            Self::Flat32DebugCallArg => GuestMode::Flat32DebugCallArg,
             Self::Flat32Framebuffer => GuestMode::Flat32Framebuffer,
         }
     }
@@ -171,7 +174,7 @@ fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
         Some(1 + if sib { 1 } else { 0 } + disp)
     };
     match op {
-        0xa0 | 0xa2 | 0xe4 | 0xe6 => rest(2), // + imm8
+        0xa0 | 0xa2 | 0xe4 | 0xe5 | 0xe6 | 0xe7 => rest(2), // + imm8
         0xa1 | 0xa3 if has_rex => rest(9),      // moffs64 with REX.W (approx)
         0xa1 | 0xa3 => rest(5),                  // moffs16/32
         0xc7 => {

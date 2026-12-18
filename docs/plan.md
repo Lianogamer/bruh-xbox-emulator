@@ -209,7 +209,7 @@ Compat-Schema, Windows-first.
 
 **Nächste Schritte (Phase 2):**
 1. **Machine/Bus-Dispatch vervollständigen:** WHPX-Raw-Mode existiert (`set_auto_handle(false)`, `Machine` dispatcht + advance RIP; verifiziert mit Debugcall+MMIO). IO/MMIO-Read-Injektion funktioniert (minimaler Decoder). Als Nächstes: Instruktions-Dekodierung generalisieren (mehr Opcodes/ModRM/SIB/Operandgrößen), MMIO-Read für mehr Registerbreiten, Devices nicht nur loggen.
-2. **Gast-Hypercall-Protokoll:** Debugcall-Port `0xFD` ist als Konstante/Enum (`DebugCall`) formalisiert (`Ping/GetApiVersion`) inkl. Read-Back (`IN` auf 0xFD) und DebugCon (0xE9); `bruh run <guest>`/`machine-smoke` führen Gäste über Machine+Bus aus (WHPX-ABI-Smoke: `debugcall-abi`). Als Nächstes: Arg-Register-Konvention (EBX/ECX/EDX) + strukturierte Return-Codes, DebugCon/Present als Standardgeräte im Run-Pfad.
+2. **Gast-Hypercall-Protokoll:** Debugcall-Port `0xFD` ist als Konstante/Enum (`DebugCall`) formalisiert (`Ping/GetApiVersion/EchoArg`) inkl. Read-Back (`IN` auf 0xFD), Arg-Port `0xFC` (write/read arg0) und DebugCon (0xE9); `bruh run <guest>`/`machine-smoke` führen Gäste über Machine+Bus aus (WHPX-ABI-Smokes: `debugcall-abi`, `debugcall-arg`). Als Nächstes: Arg-Register-Konvention (EBX/ECX/EDX) statt/zusätzlich Port, strukturierte Return-Codes, DebugCon/Present als Standardgeräte im Run-Pfad.
 3. **gdbstub-Server:** TCP, Reg/Mem-Read/Write, Breakpoints, Single-Step über Backend-Trait.
 4. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events.
 5. **KVM-Backend (Linux)** parallel zum WHPX-Pfad über dasselbe Backend-Trait.

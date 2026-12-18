@@ -99,18 +99,22 @@ impl Bus {
 }
 
 pub const DEBUGCALL_PORT: u16 = 0x00fd;
+pub const DEBUGCALL_ARG_PORT: u16 = 0x00fc;
 pub const DEBUGCON_PORT: u16 = 0x00e9;
 
-/// Minimaler Debugcall-Vertrag für eigene Testgäste (Port 0xFD).
+/// Minimaler Debugcall-Vertrag für eigene Testgäste (Port 0xFD / 0xFC).
+/// - OUT 0xFC, EAX: Argument setzen (arg0).
 /// - OUT 0xFD, AL: Funktions-ID (Low-Byte) auslösen.
 /// - IN  AL/AX/EAX, 0xFD: letztes Debugcall-Ergebnis lesen.
+/// - IN  AL/AX/EAX, 0xFC: aktuelles arg0 lesen.
 ///
-/// Args/Return-Register-Konvention (für spätere Gäste): AL=Fn, EBX/ECX/EDX=args, EAX=return.
+/// Register-Konvention (später): AL=Fn, EBX/ECX/EDX=args, EAX=return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugCall {
     Nop,
     Ping,
     GetApiVersion,
+    EchoArg,
     Unknown(u8),
 }
 
@@ -120,6 +124,7 @@ impl DebugCall {
             0x00 => Self::Nop,
             0x01 => Self::Ping,
             0x02 => Self::GetApiVersion,
+            0x03 => Self::EchoArg,
             other => Self::Unknown(other),
         }
     }
@@ -129,6 +134,7 @@ impl DebugCall {
             Self::Nop => 0x00,
             Self::Ping => 0x01,
             Self::GetApiVersion => 0x02,
+            Self::EchoArg => 0x03,
             Self::Unknown(v) => v,
         }
     }
@@ -139,6 +145,7 @@ impl DebugCall {
 pub struct DebugPort {
     pub writes: Vec<(u16, u32, u8)>,
     pub last_result: u32,
+    pub arg0: u32,
 }
 
 impl IoDevice for DebugPort {
@@ -147,6 +154,10 @@ impl IoDevice for DebugPort {
     }
 
     fn io_write(&mut self, port: u16, size: u8, value: u32) -> Result<BusResult> {
+        if port == DEBUGCALL_ARG_PORT {
+            self.arg0 = value;
+            return Ok(BusResult::Handled(0));
+        }
         if port == DEBUGCALL_PORT {
             self.writes.push((port, value, size));
             let call = DebugCall::from_u8((value & 0xff) as u8);
@@ -154,6 +165,7 @@ impl IoDevice for DebugPort {
                 DebugCall::Nop => 0,
                 DebugCall::Ping => 0xB000_0001,      // "BRUH" ping ack v1
                 DebugCall::GetApiVersion => 0x0000_0001,
+                DebugCall::EchoArg => self.arg0,
                 DebugCall::Unknown(_) => 0xffff_ffff,
             };
             return Ok(BusResult::Handled(0));
@@ -162,6 +174,9 @@ impl IoDevice for DebugPort {
     }
 
     fn io_read(&mut self, port: u16, _size: u8) -> Result<BusResult> {
+        if port == DEBUGCALL_ARG_PORT {
+            return Ok(BusResult::Handled(self.arg0 as u64));
+        }
         if port == DEBUGCALL_PORT {
             return Ok(BusResult::Handled(self.last_result as u64));
         }
@@ -284,5 +299,14 @@ mod tests {
         bus.add_io(Box::new(DebugPort::default()));
         assert_eq!(bus.io_write(DEBUGCALL_PORT, 1, DebugCall::GetApiVersion.id() as u32).unwrap(), BusResult::Handled(0));
         assert_eq!(bus.io_read(DEBUGCALL_PORT, 4).unwrap(), BusResult::Handled(0x0000_0001));
+    }
+
+    #[test]
+    fn debugcall_arg_roundtrip() {
+        let mut bus = Bus::new();
+        bus.add_io(Box::new(DebugPort::default()));
+        assert_eq!(bus.io_write(DEBUGCALL_ARG_PORT, 4, 0x2A).unwrap(), BusResult::Handled(0));
+        assert_eq!(bus.io_write(DEBUGCALL_PORT, 1, DebugCall::EchoArg.id() as u32).unwrap(), BusResult::Handled(0));
+        assert_eq!(bus.io_read(DEBUGCALL_PORT, 4).unwrap(), BusResult::Handled(0x2A));
     }
 }
