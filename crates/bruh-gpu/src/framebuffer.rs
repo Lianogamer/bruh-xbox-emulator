@@ -46,11 +46,14 @@ impl Framebuffer {
         if scanout.width == 0 || scanout.height == 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "Scanout-Größe ist 0"));
         }
-        let tight_pitch = scanout.width.checked_mul(4).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Pitch-Overflow"))?;
-        if scanout.pitch_bytes != tight_pitch {
+        let row_bytes = scanout
+            .width
+            .checked_mul(4)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Pitch-Overflow"))?;
+        if scanout.pitch_bytes < row_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("nur tightly-packed RGBA8 unterstützt (pitch={}, erwartet {})", scanout.pitch_bytes, tight_pitch),
+                format!("Pitch zu klein (pitch={}, benötigt mindestens {})", scanout.pitch_bytes, row_bytes),
             ));
         }
         let expected = scanout.byte_len();
@@ -60,7 +63,19 @@ impl Framebuffer {
                 format!("Scanout-Puffer hat {} Bytes, erwartet {expected}", bytes.len()),
             ));
         }
-        Self::from_rgba(scanout.width, scanout.height, bytes)
+        if scanout.pitch_bytes == row_bytes {
+            return Self::from_rgba(scanout.width, scanout.height, bytes);
+        }
+        let mut pixels = Vec::with_capacity((row_bytes as usize) * (scanout.height as usize));
+        for y in 0..scanout.height as usize {
+            let start = y * (scanout.pitch_bytes as usize);
+            let end = start + (row_bytes as usize);
+            let row = bytes.get(start..end).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "Scanout-Zeile außerhalb des Puffers")
+            })?;
+            pixels.extend_from_slice(row);
+        }
+        Self::from_rgba(scanout.width, scanout.height, pixels)
     }
 
     pub fn put_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
@@ -178,7 +193,28 @@ mod tests {
         let scanout = Scanout::rgba8(GuestPhys::new(0x4000), 2, 2);
         assert!(Framebuffer::from_scanout(scanout, vec![0; 16]).is_ok());
         assert!(Framebuffer::from_scanout(scanout, vec![0; 15]).is_err());
-        let bad_pitch = Scanout { pitch_bytes: 12, ..scanout };
-        assert!(Framebuffer::from_scanout(bad_pitch, vec![0; 16]).is_err());
+        let bad_pitch = Scanout { pitch_bytes: 4, ..scanout }; // kleiner als row_bytes
+        assert!(Framebuffer::from_scanout(bad_pitch, vec![0; 8]).is_err());
+    }
+
+    #[test]
+    fn from_scanout_kopiert_pitch_aware_rows() {
+        use crate::Scanout;
+        use bruh_core::GuestPhys;
+        // width=2 (8 bytes/row), pitch=12 (4 bytes padding pro Zeile), height=2
+        let scanout = Scanout { gpa: GuestPhys::new(0x4000), width: 2, height: 2, pitch_bytes: 12 };
+        let mut bytes = vec![0u8; 24];
+        // row 0: zwei Pixel
+        bytes[0..4].copy_from_slice(&[1, 2, 3, 255]);
+        bytes[4..8].copy_from_slice(&[4, 5, 6, 255]);
+        // padding
+        bytes[8..12].copy_from_slice(&[0xaa, 0xaa, 0xaa, 0xaa]);
+        // row 1
+        bytes[12..16].copy_from_slice(&[7, 8, 9, 255]);
+        bytes[16..20].copy_from_slice(&[10, 11, 12, 255]);
+        let fb = Framebuffer::from_scanout(scanout, bytes).unwrap();
+        assert_eq!(fb.pixels.len(), 16);
+        assert_eq!(&fb.pixels[0..8], &[1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(&fb.pixels[8..16], &[7, 8, 9, 255, 10, 11, 12, 255]);
     }
 }
