@@ -68,6 +68,14 @@ fn parse_hex_u64(s: &str) -> Option<u64> {
     u64::from_str_radix(s, 16).ok()
 }
 
+fn parse_le_u64_hex(s: &str) -> Option<u64> {
+    let bytes = hex_decode(s)?;
+    if bytes.len() > 8 { return None; }
+    let mut buf = [0u8; 8];
+    buf[..bytes.len()].copy_from_slice(&bytes);
+    Some(u64::from_le_bytes(buf))
+}
+
 /// GDB x86_64 Registerblock (24 Regs * 8 Bytes = 192 Bytes), little-endian.
 /// Reihenfolge: rax,rbx,rcx,rdx,rsi,rdi,rbp,rsp,r8-r15,rip,eflags,cs,ss,ds,es,fs,gs
 fn reg_block<B: Backend>(backend: &B) -> String {
@@ -86,6 +94,37 @@ fn reg_block<B: Backend>(backend: &B) -> String {
         out.push_str(&le_u64_hex(r));
     }
     out
+}
+
+fn gdb_regno_to_whv(regno: u64) -> Option<u32> {
+    // WHV_REGISTER_NAME values (WinHvPlatformDefs.h subset)
+    Some(match regno {
+        0 => 0x00020000, // Rax
+        2 => 0x00020001, // Rcx
+        3 => 0x00020002, // Rdx
+        1 => 0x00020003, // Rbx
+        7 => 0x00020004, // Rsp
+        6 => 0x00020005, // Rbp
+        4 => 0x00020006, // Rsi
+        5 => 0x00020007, // Rdi
+        8..=15 => 0x00020008 + (regno as u32 - 8), // R8..R15
+        16 => 0x00020010, // Rip
+        17 => 0x00020011, // Rflags
+        _ => return None,
+    })
+}
+
+fn snapshot_reg(regno: u64, snap: &crate::CpuSnapshot, rip_fallback: u64) -> u64 {
+    match regno {
+        0 => snap.rax,
+        7 => snap.rsp,
+        16 => snap.rip,
+        17 => snap.rflags,
+        _ => {
+            let _ = rip_fallback;
+            0
+        }
+    }
 }
 
 fn stop_reply(reason: ExitReason) -> String {
@@ -147,17 +186,28 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
     }
     if let Some(rest) = payload.strip_prefix('p') {
         if let Some(regno) = parse_hex_u64(rest) {
-            let snap = backend.snapshot();
             let rip = backend.instruction_pointer().0;
-            let val = match (regno, snap) {
-                (0, Ok(s)) => s.rax,
-                (7, Ok(s)) => s.rsp,
-                (16, Ok(s)) => s.rip,
-                (17, Ok(s)) => s.rflags,
-                (16, Err(_)) => rip,
-                _ => 0,
+            let val = match backend.snapshot() {
+                Ok(s) => snapshot_reg(regno, &s, rip),
+                Err(_) if regno == 16 => rip,
+                Err(_) => 0,
             };
             return GdbAction::Reply(le_u64_hex(val));
+        }
+        return GdbAction::Reply("E01".to_string());
+    }
+    if let Some(rest) = payload.strip_prefix('P') {
+        if let Some((reg_s, val_s)) = rest.split_once('=')
+            && let (Some(regno), Some(value)) = (parse_hex_u64(reg_s), parse_le_u64_hex(val_s))
+        {
+            if let Some(whv) = gdb_regno_to_whv(regno) {
+                match backend.write_reg_u64(whv, value) {
+                    Ok(()) => return GdbAction::Reply("OK".to_string()),
+                    Err(_) => return GdbAction::Reply("E01".to_string()),
+                }
+            }
+            // Unbekanntes/derzeit nicht gemapptes Register: akzeptieren als No-Op nicht lügen.
+            return GdbAction::Reply("E01".to_string());
         }
         return GdbAction::Reply("E01".to_string());
     }
@@ -278,11 +328,21 @@ pub fn serve<B: Backend, S: Read + Write>(backend: &mut B, mut stream: S) -> Res
             }
             GdbAction::Continue => {
                 let mut reason = ExitReason::BudgetExhausted;
+                // Wenn wir bereits auf einem Breakpoint stehen: einmal steppen, damit wir nicht hängen.
+                let start_ip = backend.instruction_pointer().0;
+                let mut first = true;
                 for _ in 0..100_000u64 {
+                    if first && breakpoints.contains(&start_ip) {
+                        reason = backend.step()?;
+                        first = false;
+                        if reason == ExitReason::Halted { break; }
+                        if breakpoints.contains(&backend.instruction_pointer().0) { break; }
+                        continue;
+                    }
+                    first = false;
                     reason = backend.step()?;
                     if reason == ExitReason::Halted { break; }
-                    let ip = backend.instruction_pointer().0;
-                    if breakpoints.contains(&ip) { break; }
+                    if breakpoints.contains(&backend.instruction_pointer().0) { break; }
                 }
                 write_packet(&mut stream, &stop_reply(reason)).map_err(|_| crate::Error::Backend("gdb write failed"))?;
             }
@@ -376,5 +436,36 @@ mod extra_gdb_tests {
         assert_eq!(reply, super::le_u64_hex(0x99));
         let (reply, _) = handle_packet(&mut b, "p0"); // rax
         assert_eq!(reply, super::le_u64_hex(0x55));
+    }
+
+    #[test]
+    fn p_schreibt_register() {
+        struct B { rip: u64, rax: u64 }
+        impl Backend for B {
+            fn name(&self) -> &'static str { "b" }
+            fn instruction_pointer(&self) -> bruh_core::GuestPhys { bruh_core::GuestPhys::new(self.rip) }
+            fn step(&mut self) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn run(&mut self, _budget: u64) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn write_reg_u64(&mut self, reg: u32, value: u64) -> Result<()> {
+                match reg {
+                    0x00020010 => self.rip = value, // Rip
+                    0x00020000 => self.rax = value, // Rax
+                    _ => return Err(crate::Error::Unsupported("reg")),
+                }
+                Ok(())
+            }
+            fn snapshot(&self) -> Result<crate::CpuSnapshot> {
+                Ok(crate::CpuSnapshot { rip: self.rip, rsp: 0, rax: self.rax, rflags: 2, cr0: 0, cr3: 0, cr4: 0, efer: 0 })
+            }
+        }
+        let mut b = B { rip: 0x100, rax: 0 };
+        let rip_le = super::le_u64_hex(0x200);
+        let (reply, _) = handle_packet(&mut b, &format!("P10={rip_le}"));
+        assert_eq!(reply, "OK");
+        assert_eq!(b.rip, 0x200);
+        let rax_le = super::le_u64_hex(0x77);
+        let (reply, _) = handle_packet(&mut b, &format!("P0={rax_le}"));
+        assert_eq!(reply, "OK");
+        assert_eq!(b.rax, 0x77);
     }
 }
