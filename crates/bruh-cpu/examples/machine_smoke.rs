@@ -64,7 +64,7 @@ fn main() {
     cpu.write_guest(0x7000, &[0xa1, 0x00, 0x00, 0x01, 0x00, 0xe6, 0xfd, 0xf4]).expect("guest write");
     cpu.set_auto_handle(false);
     let mut bus = Bus::new();
-    bus.add_mmio(Box::new(PresentMmio { writes: Vec::new(), read_value: 0x5a }));
+    bus.add_mmio(Box::new(PresentMmio { read_value: 0x5a, ..PresentMmio::default() }));
     bus.add_io(Box::new(DebugPort::default()));
     let mut machine4 = Machine::new(cpu, bus);
     let events = machine4.run_traced(16).expect("run");

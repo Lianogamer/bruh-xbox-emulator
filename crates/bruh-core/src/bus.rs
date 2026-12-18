@@ -195,6 +195,25 @@ impl DebugPort {
 pub struct PresentMmio {
     pub writes: Vec<(u64, u64, u8)>,
     pub read_value: u64,
+    pub scanout_gpa: u64,
+    pub scanout_width: u32,
+    pub scanout_height: u32,
+}
+
+impl PresentMmio {
+    pub fn with_scanout(scanout_gpa: u64, scanout_width: u32, scanout_height: u32) -> Self {
+        Self {
+            writes: Vec::new(),
+            read_value: 0,
+            scanout_gpa,
+            scanout_width,
+            scanout_height,
+        }
+    }
+
+    pub fn has_scanout(&self) -> bool {
+        self.scanout_width > 0 && self.scanout_height > 0
+    }
 }
 
 /// Einfaches Debug-Console-Device (Port 0xE9), sammelt ausgegebene Bytes.
@@ -270,7 +289,7 @@ mod tests {
     #[test]
     fn present_mmio_nimmt_0x10000() {
         let mut bus = Bus::new();
-        bus.add_mmio(Box::new(PresentMmio { writes: Vec::new(), read_value: 0x55 }));
+        bus.add_mmio(Box::new(PresentMmio { read_value: 0x55, ..PresentMmio::default() }));
         assert_eq!(bus.mmio_write(GuestPhys::new(0x10000), 4, 0xdead_beef).unwrap(), BusResult::Handled(0));
         assert_eq!(bus.mmio_read(GuestPhys::new(0x10000), 4).unwrap(), BusResult::Handled(0x55));
         assert_eq!(bus.mmio_read(GuestPhys::new(0x20000), 4).unwrap(), BusResult::Unhandled);
