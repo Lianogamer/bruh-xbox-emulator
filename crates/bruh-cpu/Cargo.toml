@@ -1,0 +1,13 @@
+[package]
+name = "bruh-cpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "CPU backend abstraction for Bruh (WHPX/KVM/Hypervisor.framework)"
+
+[dependencies]
+bruh-core.workspace = true
+
+[dev-dependencies]
+bruh-gpu = { path = "../bruh-gpu" }

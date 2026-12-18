@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/bruh-core",
+  "crates/bruh-cpu",
+  "crates/bruh-hv",
+  "crates/bruh-gpu",
+  "crates/bruh-loader",
+  "crates/bruh-compat",
+  "apps/bruh",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Bruh Contributors"]
+
+[workspace.dependencies]
+bruh-core = { path = "crates/bruh-core" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

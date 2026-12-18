@@ -1,0 +1,10 @@
+[package]
+name = "bruh-hv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Hypervisor and syscall model for Bruh"
+
+[dependencies]
+bruh-core.workspace = true

@@ -1,0 +1,215 @@
+//! Minimale Gäste für den Phase-1-WHPX-POC.
+//!
+//! - `flat32`: flacher Protected Mode ohne Paging (GVA == GPA). Robustester POC.
+//! - `long64`: Long Mode mit Identity-Mapping der ersten 2 MiB.
+//!
+//! Beide führen dieselbe Wirkung aus: schreiben `0xDEADBEEF` an GPA `0x10000`
+//! (bewusst nicht gemappt → MMIO-Exit) und führen danach `HLT` aus.
+
+pub(super) const RAM_SIZE: usize = 64 * 1024;
+pub(super) const CODE: usize = 0x7000;
+pub(super) const RSP: u64 = 0x8000;
+pub(super) const MMIO_GPA: u64 = 0x10000;
+
+pub(super) const PML4: usize = 0x1000;
+pub(super) const PDPT: usize = 0x2000;
+pub(super) const PD: usize = 0x3000;
+
+/// Flat-32: mov eax, 0x10000 | mov dword [eax], 0xdeadbeef | hlt
+pub(super) const PAYLOAD_FLAT32_MMIO: &[u8] = &[
+    0xb8, 0x00, 0x00, 0x01, 0x00, // mov eax, imm32
+    0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde, // mov dword [eax], imm32
+    0xf4, // hlt
+];
+
+/// Long-64: mov rax, 0x10000 | mov dword [rax], 0xdeadbeef | hlt
+pub(super) const PAYLOAD_LONG64_MMIO: &[u8] = &[
+    0x48, 0xb8, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, // mov rax, imm64
+    0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde, // mov dword [rax], imm32
+    0xf4, // hlt
+];
+
+/// Flat-32: mov eax, 0x1337 | vmcall | hlt
+pub(super) const PAYLOAD_FLAT32_HYPERCALL: &[u8] = &[
+    0xb8, 0x37, 0x13, 0x00, 0x00, // mov eax, imm32
+    0x0f, 0x01, 0xc1, // vmcall
+    0xf4, // hlt
+];
+
+/// Flat-32: mov al, 0x7f | out 0x42, al | hlt
+pub(super) const PAYLOAD_FLAT32_IO: &[u8] = &[
+    0xb0, 0x7f, // mov al, imm8
+    0xe6, 0x42, // out imm8, al
+    0xf4, // hlt
+];
+
+/// Flat-32: mov al, 0x01 | out 0xfd, al | hlt (Debug/Hypercall-Port-Konvention)
+pub(super) const PAYLOAD_FLAT32_DEBUGCALL: &[u8] = &[
+    0xb0, 0x01, // mov al, imm8 (call id)
+    0xe6, 0xfd, // out 0xFD, al
+    0xf4, // hlt
+];
+
+
+/// Länge der Store-Instruktion, die den MMIO-Exit auslöst.
+pub(super) const STORE_LEN: u64 = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GuestMode {
+    Flat32Mmio,
+    Long64Mmio,
+    Flat32Hypercall,
+    Flat32Io,
+    Flat32DebugCall,
+    Flat32Framebuffer,
+}
+
+impl GuestMode {
+    pub(super) fn payload(self) -> Vec<u8> {
+        match self {
+            Self::Flat32Mmio => PAYLOAD_FLAT32_MMIO.to_vec(),
+            Self::Long64Mmio => PAYLOAD_LONG64_MMIO.to_vec(),
+            Self::Flat32Hypercall => PAYLOAD_FLAT32_HYPERCALL.to_vec(),
+            Self::Flat32Io => PAYLOAD_FLAT32_IO.to_vec(),
+            Self::Flat32DebugCall => PAYLOAD_FLAT32_DEBUGCALL.to_vec(),
+            Self::Flat32Framebuffer => build_framebuffer_payload(),
+        }
+    }
+
+    pub(super) fn is_long(self) -> bool {
+        matches!(self, Self::Long64Mmio)
+    }
+}
+
+fn push_u32(buf: &mut Vec<u8>, value: u32) {
+    buf.extend_from_slice(&value.to_le_bytes());
+}
+
+/// Baut einen Flat-32-Gast, der 32x32 RGBA-Pixel bei 0x4000 schreibt
+/// ("BRUH"-Balken) und dann MMIO-Present auslöst.
+fn build_framebuffer_payload() -> Vec<u8> {
+    let mut code = Vec::new();
+
+    // mov edi, 0x4000; mov ecx, 1024; mov eax, bg; rep stosd
+    code.extend_from_slice(&[0xbf]);
+    push_u32(&mut code, 0x4000);
+    code.extend_from_slice(&[0xb9]);
+    push_u32(&mut code, 32 * 32);
+    code.extend_from_slice(&[0xb8]);
+    push_u32(&mut code, 0xff18_1010);
+    code.extend_from_slice(&[0xf3, 0xab]);
+
+    // Vier farbige Balken als "BRUH"-Markierung.
+    let bars: &[(u32, u32, u32)] = &[
+        (2, 5, 0xffff_cc66),  // B
+        (9, 5, 0xff44_99ff),  // R
+        (16, 5, 0xff66_ff99), // U
+        (23, 5, 0xffcc_66ff), // H
+    ];
+    for (x, w, color) in bars {
+        for row in 8u32..24u32 {
+            let addr = 0x4000 + (row * 32 + x) * 4;
+            // mov edi, addr
+            code.extend_from_slice(&[0xbf]);
+            push_u32(&mut code, addr);
+            // mov ecx, w
+            code.extend_from_slice(&[0xb9]);
+            push_u32(&mut code, *w);
+            // mov eax, color
+            code.extend_from_slice(&[0xb8]);
+            push_u32(&mut code, *color);
+            // rep stosd
+            code.extend_from_slice(&[0xf3, 0xab]);
+        }
+    }
+
+    // MMIO-Present: mov eax, 0x10000; mov dword [eax], 0xDEADBEEF; hlt
+    code.extend_from_slice(&[0xb8]);
+    push_u32(&mut code, 0x0001_0000);
+    code.extend_from_slice(&[0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde]);
+    code.push(0xf4);
+    code
+}
+
+fn write_u64(ram: &mut [u8], offset: usize, value: u64) {
+    ram[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Initialisiert Gast-RAM für den gewählten Modus.
+pub(super) fn setup(ram: &mut [u8], mode: GuestMode) {
+    debug_assert_eq!(ram.len(), RAM_SIZE);
+
+    if mode.is_long() {
+        // A (Bit 5) und D (Bit 6) sind vorbesetzt. Auch wenn GpaAccessFaultExit
+        // aus ist, hält das die Page Tables stabil und dokumentiert die Absicht.
+        write_u64(ram, PML4, (PDPT as u64) | 0x63);
+        write_u64(ram, PDPT, (PD as u64) | 0x63);
+        // PS=1 (Bit 7), RW=1, P=1, A|D=1 → 2 MiB Identity-Mapping bei 0x0.
+        write_u64(ram, PD, 0xe3);
+    }
+
+    let payload = mode.payload();
+    ram[CODE..CODE + payload.len()].copy_from_slice(&payload);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat32_payload_ist_erwartet() {
+        assert_eq!(PAYLOAD_FLAT32_MMIO.len(), 12);
+        assert_eq!(PAYLOAD_FLAT32_MMIO[0], 0xb8);
+        assert_eq!(PAYLOAD_FLAT32_MMIO[5], 0xc7);
+        assert_eq!(PAYLOAD_FLAT32_MMIO[11], 0xf4);
+    }
+
+    #[test]
+    fn long64_payload_ist_erwartet() {
+        assert_eq!(PAYLOAD_LONG64_MMIO.len(), 17);
+        assert_eq!(PAYLOAD_LONG64_MMIO[0], 0x48);
+        assert_eq!(PAYLOAD_LONG64_MMIO[10], 0xc7);
+        assert_eq!(PAYLOAD_LONG64_MMIO[16], 0xf4);
+    }
+
+    #[test]
+    fn hypercall_payload_ist_erwartet() {
+        assert_eq!(PAYLOAD_FLAT32_HYPERCALL, &[0xb8, 0x37, 0x13, 0x00, 0x00, 0x0f, 0x01, 0xc1, 0xf4]);
+    }
+
+    #[test]
+    fn io_payload_ist_erwartet() {
+        assert_eq!(PAYLOAD_FLAT32_IO, &[0xb0, 0x7f, 0xe6, 0x42, 0xf4]);
+    }
+
+    #[test]
+    fn debugcall_payload_ist_erwartet() {
+        assert_eq!(PAYLOAD_FLAT32_DEBUGCALL, &[0xb0, 0x01, 0xe6, 0xfd, 0xf4]);
+    }
+
+    #[test]
+    fn framebuffer_payload_endet_mit_mmio_und_hlt() {
+        let payload = build_framebuffer_payload();
+        assert!(payload.len() > 32);
+        assert_eq!(&payload[payload.len() - 7..payload.len() - 1], &[0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde]);
+        assert_eq!(*payload.last().unwrap(), 0xf4);
+    }
+
+    #[test]
+    fn flat32_setup_schreibt_nur_code() {
+        let mut ram = vec![0u8; RAM_SIZE];
+        setup(&mut ram, GuestMode::Flat32Mmio);
+        assert_eq!(&ram[CODE..CODE + PAYLOAD_FLAT32_MMIO.len()], PAYLOAD_FLAT32_MMIO);
+        assert_eq!(&ram[PML4..PML4 + 8], &[0u8; 8]);
+    }
+
+    #[test]
+    fn long64_setup_schreibt_page_tables() {
+        let mut ram = vec![0u8; RAM_SIZE];
+        setup(&mut ram, GuestMode::Long64Mmio);
+        assert_eq!(u64::from_le_bytes(ram[PML4..PML4 + 8].try_into().unwrap()), (PDPT as u64) | 0x63);
+        assert_eq!(u64::from_le_bytes(ram[PDPT..PDPT + 8].try_into().unwrap()), (PD as u64) | 0x63);
+        assert_eq!(u64::from_le_bytes(ram[PD..PD + 8].try_into().unwrap()), 0xe3);
+        assert_eq!(&ram[CODE..CODE + PAYLOAD_LONG64_MMIO.len()], PAYLOAD_LONG64_MMIO);
+    }
+}

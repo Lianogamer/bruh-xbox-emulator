@@ -1,0 +1,13 @@
+[package]
+name = "bruh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Bruh CLI and future frontend"
+
+[dependencies]
+bruh-core.workspace = true
+bruh-cpu = { path = "../../crates/bruh-cpu" }
+bruh-loader = { path = "../../crates/bruh-loader" }
+bruh-compat = { path = "../../crates/bruh-compat" }
