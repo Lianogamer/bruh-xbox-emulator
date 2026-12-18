@@ -16,6 +16,7 @@ fn usage() {
     eprintln!("  bruh trace               WHPX-Trace als JSONL");
     eprintln!("  bruh machine-smoke       Machine+Bus raw-dispatch smoke (WHPX)");
     eprintln!("  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|mmio|io|long64-mmio)");
+    eprintln!("  bruh gdb <guest> [addr]  GDB-RSP-Stub über TCP (Default 127.0.0.1:1234)");
     eprintln!("  bruh version             Version anzeigen");
 }
 
@@ -260,6 +261,63 @@ fn run_guest(_name: &str) {
     println!("Machine-Run nur unter Windows verfügbar.");
 }
 
+#[cfg(windows)]
+fn run_gdb(guest: &str, addr: &str) {
+    use std::net::TcpListener;
+
+    use bruh_cpu::{
+        whpx::{WhpxBackend, WhpxGuestMode},
+        gdbstub,
+    };
+
+    let mode = match guest {
+        "debugcall" => WhpxGuestMode::Flat32DebugCall,
+        "debugcall-abi" => WhpxGuestMode::Flat32DebugCallAbi,
+        "debugcall-arg" => WhpxGuestMode::Flat32DebugCallArg,
+        "framebuffer" => WhpxGuestMode::Flat32Framebuffer,
+        "mmio" => WhpxGuestMode::Flat32Mmio,
+        "io" => WhpxGuestMode::Flat32Io,
+        "long64-mmio" => WhpxGuestMode::Long64Mmio,
+        other => {
+            eprintln!("Unbekannter Gast: {other}");
+            return;
+        }
+    };
+
+    let mut cpu = match WhpxBackend::new_with_mode(mode) {
+        Ok(cpu) => cpu,
+        Err(err) => {
+            eprintln!("WHPX nicht verfügbar: {err}");
+            return;
+        }
+    };
+
+    let listener = match TcpListener::bind(addr) {
+        Ok(l) => l,
+        Err(err) => {
+            eprintln!("Bind fehlgeschlagen ({addr}): {err}");
+            return;
+        }
+    };
+    println!("GDB-Stub lauscht auf {addr} (Gast: {guest})");
+    let (stream, peer) = match listener.accept() {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Accept fehlgeschlagen: {err}");
+            return;
+        }
+    };
+    println!("GDB verbunden: {peer}");
+    if let Err(err) = gdbstub::serve(&mut cpu, stream) {
+        eprintln!("GDB-Stub Fehler: {err}");
+    }
+}
+
+#[cfg(not(windows))]
+fn run_gdb(_guest: &str, _addr: &str) {
+    println!("GDB-Stub nur unter Windows verfügbar.");
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
 
@@ -310,6 +368,16 @@ fn main() {
             Some(name) => run_guest(name),
             None => {
                 eprintln!("Fehlender Gastname. Beispiel: bruh run debugcall");
+                usage();
+            }
+        },
+        Some("gdb") => match args.get(1) {
+            Some(guest) => {
+                let addr = args.get(2).map(String::as_str).unwrap_or("127.0.0.1:1234");
+                run_gdb(guest, addr);
+            }
+            None => {
+                eprintln!("Fehlender Gastname. Beispiel: bruh gdb debugcall 127.0.0.1:1234");
                 usage();
             }
         },

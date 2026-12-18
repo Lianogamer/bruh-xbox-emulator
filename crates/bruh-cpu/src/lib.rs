@@ -62,6 +62,26 @@ pub trait Backend {
     fn inject_mmio_read(&mut self, _value: u64, _size: u8, _instruction_bytes: &[u8]) -> Result<()> {
         Err(Error::Unsupported("MMIO-Read-Injektion wird von diesem Backend nicht unterstützt"))
     }
+
+    fn snapshot(&self) -> Result<CpuSnapshot> {
+        Err(Error::Unsupported("Snapshot wird von diesem Backend nicht unterstützt"))
+    }
+
+    fn read_guest(&self, _gpa: u64, _len: usize) -> Result<Vec<u8>> {
+        Err(Error::Unsupported("Gast-Memory-Read wird von diesem Backend nicht unterstützt"))
+    }
+
+    fn write_guest(&mut self, _gpa: u64, _bytes: &[u8]) -> Result<()> {
+        Err(Error::Unsupported("Gast-Memory-Write wird von diesem Backend nicht unterstützt"))
+    }
+
+    fn read_reg_u64(&self, _reg: u32) -> Result<u64> {
+        Err(Error::Unsupported("Register-Read wird von diesem Backend nicht unterstützt"))
+    }
+
+    fn write_reg_u64(&mut self, _reg: u32, _value: u64) -> Result<()> {
+        Err(Error::Unsupported("Register-Write wird von diesem Backend nicht unterstützt"))
+    }
 }
 
 /// Minimal-Backend für Tests: keinen Code ausführen, Exit zählen.

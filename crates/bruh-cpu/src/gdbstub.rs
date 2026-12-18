@@ -1,5 +1,9 @@
-//! Minimaler GDB-Remote-Serial-Protocol-Helfer (Phase-1-Skeleton).
-//! Vollständiger Stub (TCP-Loop, Breakpoints, Memory-Write) kommt in Phase 2.
+//! Minimaler GDB-Remote-Serial-Protocol-Stub (Phase 2).
+//! Paket-Framing + Handler für Register/Memory/Step/Continue über Backend-Trait.
+
+use std::io::{Read, Write};
+
+use crate::{Backend, ExitReason, Result};
 
 /// Berechnet die GDB-RSP-Prüfsumme (Summe der Bytes mod 256).
 pub fn checksum(packet: &str) -> u8 {
@@ -25,20 +29,226 @@ pub fn decode(frame: &str) -> Option<&str> {
     Some(payload)
 }
 
-/// Antwortet auf die minimalen Pakete, die ein erster gdbstub braucht.
-pub fn handle_query(payload: &str) -> Option<String> {
-    match payload {
-        "g" => Some("00".repeat(16)), // 16 Register-Dummies (wird durch echten Dump ersetzt)
-        "?" => Some("S05".to_string()), // SIGTRAP
-        "qSupported" | "qAttached" => Some("OK".to_string()),
-        _ if payload.starts_with('q') => Some(String::new()),
-        _ => None,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GdbAction {
+    Reply(String),
+    Continue,
+    Step,
+    Detach,
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let part = std::str::from_utf8(&bytes[i..i + 2]).ok()?;
+        out.push(u8::from_str_radix(part, 16).ok()?);
+        i += 2;
+    }
+    Some(out)
+}
+
+fn le_u64_hex(v: u64) -> String {
+    hex_encode(&v.to_le_bytes())
+}
+
+fn parse_hex_u64(s: &str) -> Option<u64> {
+    u64::from_str_radix(s, 16).ok()
+}
+
+/// GDB x86_64 Registerblock (24 Regs * 8 Bytes = 192 Bytes), little-endian.
+/// Reihenfolge: rax,rbx,rcx,rdx,rsi,rdi,rbp,rsp,r8-r15,rip,eflags,cs,ss,ds,es,fs,gs
+fn reg_block<B: Backend>(backend: &B) -> String {
+    let mut regs = [0u64; 24];
+    if let Ok(s) = backend.snapshot() {
+        regs[0] = s.rax;
+        regs[6] = 0; // rbp unbekannt
+        regs[7] = s.rsp;
+        regs[16] = s.rip;
+        regs[17] = s.rflags;
+    } else {
+        regs[16] = backend.instruction_pointer().0;
+    }
+    let mut out = String::with_capacity(24 * 16);
+    for r in regs {
+        out.push_str(&le_u64_hex(r));
+    }
+    out
+}
+
+fn stop_reply(reason: ExitReason) -> String {
+    match reason {
+        ExitReason::Halted => "S05".to_string(), // SIGTRAP
+        ExitReason::BudgetExhausted => "S05".to_string(),
+        _ => "S05".to_string(),
+    }
+}
+
+pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
+    if payload == "?" {
+        return GdbAction::Reply("S05".to_string());
+    }
+    if payload == "g" {
+        return GdbAction::Reply(reg_block(backend));
+    }
+    if payload == "c" {
+        return GdbAction::Continue;
+    }
+    if payload == "s" {
+        return GdbAction::Step;
+    }
+    if payload == "D" || payload == "k" {
+        return GdbAction::Detach;
+    }
+    if let Some(rest) = payload.strip_prefix("m") {
+        if let Some((addr_s, len_s)) = rest.split_once(',')
+            && let (Some(addr), Some(len)) = (parse_hex_u64(addr_s), parse_hex_u64(len_s))
+        {
+            match backend.read_guest(addr, len as usize) {
+                Ok(bytes) => return GdbAction::Reply(hex_encode(&bytes)),
+                Err(_) => return GdbAction::Reply("E14".to_string()),
+            }
+        }
+        return GdbAction::Reply("E01".to_string());
+    }
+    if let Some(rest) = payload.strip_prefix('M') {
+        if let Some((left, data)) = rest.split_once(':')
+            && let Some((addr_s, len_s)) = left.split_once(',')
+            && let (Some(addr), Some(_len), Some(bytes)) =
+                (parse_hex_u64(addr_s), parse_hex_u64(len_s), hex_decode(data))
+        {
+            match backend.write_guest(addr, &bytes) {
+                Ok(()) => return GdbAction::Reply("OK".to_string()),
+                Err(_) => return GdbAction::Reply("E14".to_string()),
+            }
+        }
+        return GdbAction::Reply("E01".to_string());
+    }
+    if payload.starts_with("qSupported") {
+        return GdbAction::Reply("PacketSize=4000".to_string());
+    }
+    if payload == "qAttached" {
+        return GdbAction::Reply("1".to_string());
+    }
+    if payload.starts_with('q') || payload.starts_with('v') {
+        return GdbAction::Reply(String::new());
+    }
+    if payload == "Hg0" || payload == "Hc0" || payload == "Hc-1" {
+        return GdbAction::Reply("OK".to_string());
+    }
+    GdbAction::Reply(String::new())
+}
+
+/// Verarbeitet einen bereits dekodierten Paket-Payload und liefert Antwort + Aktion.
+pub fn handle_packet<B: Backend>(backend: &mut B, payload: &str) -> (String, GdbAction) {
+    let action = handle_query(backend, payload);
+    let reply = match &action {
+        GdbAction::Reply(s) => s.clone(),
+        GdbAction::Step | GdbAction::Continue => String::new(), // wird nach Ausführung gesetzt
+        GdbAction::Detach => "OK".to_string(),
+    };
+    (reply, action)
+}
+
+fn read_packet<R: Read>(reader: &mut R) -> std::io::Result<Option<String>> {
+    let mut buf = [0u8; 1];
+    let mut in_packet = false;
+    let mut payload = String::new();
+    let mut checksum_buf = String::new();
+    let mut seen_hash = false;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            return Ok(None);
+        }
+        let b = buf[0] as char;
+        match b {
+            '+' | '-' | '\x03' => {
+                if b == '\x03' {
+                    return Ok(Some("$?#3f".to_string()));
+                }
+                continue;
+            }
+            '$' => {
+                in_packet = true;
+                payload.clear();
+                checksum_buf.clear();
+                seen_hash = false;
+            }
+            '#' if in_packet => {
+                seen_hash = true;
+            }
+            _ if in_packet && !seen_hash => payload.push(b),
+            _ if in_packet && seen_hash => {
+                checksum_buf.push(b);
+                if checksum_buf.len() == 2 {
+                    let frame = format!("${payload}#{checksum_buf}");
+                    return Ok(Some(frame));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn write_packet<W: Write>(writer: &mut W, payload: &str) -> std::io::Result<()> {
+    let frame = encode(payload);
+    writer.write_all(frame.as_bytes())?;
+    writer.flush()
+}
+
+/// Minimaler GDB-Stub-Loop über einem Stream (z. B. TcpStream).
+pub fn serve<B: Backend, S: Read + Write>(backend: &mut B, mut stream: S) -> Result<()> {
+    loop {
+        let frame = read_packet(&mut stream).map_err(|_| crate::Error::Backend("gdb read failed"))?;
+        let Some(frame) = frame else { return Ok(()); };
+        // ack
+        stream.write_all(b"+").map_err(|_| crate::Error::Backend("gdb ack write failed"))?;
+        stream.flush().map_err(|_| crate::Error::Backend("gdb ack flush failed"))?;
+
+        let Some(payload) = decode(&frame) else {
+            stream.write_all(b"-").map_err(|_| crate::Error::Backend("gdb nack failed"))?;
+            stream.flush().ok();
+            continue;
+        };
+
+        let (reply, action) = handle_packet(backend, payload);
+        match action {
+            GdbAction::Reply(_) => {
+                write_packet(&mut stream, &reply).map_err(|_| crate::Error::Backend("gdb write failed"))?;
+            }
+            GdbAction::Step => {
+                let reason = backend.step()?;
+                write_packet(&mut stream, &stop_reply(reason)).map_err(|_| crate::Error::Backend("gdb write failed"))?;
+            }
+            GdbAction::Continue => {
+                let reason = backend.run(100_000)?;
+                write_packet(&mut stream, &stop_reply(reason)).map_err(|_| crate::Error::Backend("gdb write failed"))?;
+            }
+            GdbAction::Detach => {
+                write_packet(&mut stream, "OK").map_err(|_| crate::Error::Backend("gdb write failed"))?;
+                return Ok(());
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NullBackend;
 
     #[test]
     fn checksum_und_roundtrip() {
@@ -54,9 +264,44 @@ mod tests {
 
     #[test]
     fn query_minimum() {
-        assert_eq!(handle_query("?"), Some("S05".to_string()));
-        assert_eq!(handle_query("qSupported"), Some("OK".to_string()));
-        assert_eq!(handle_query("qUnknown"), Some(String::new()));
-        assert_eq!(handle_query("Z0"), None);
+        let mut b = NullBackend::new(0);
+        assert!(matches!(handle_query(&mut b, "?"), GdbAction::Reply(s) if s == "S05"));
+        assert!(matches!(handle_query(&mut b, "qSupported"), GdbAction::Reply(s) if s.contains("PacketSize")));
+        assert!(matches!(handle_query(&mut b, "qUnknown"), GdbAction::Reply(s) if s.is_empty()));
+    }
+
+    #[test]
+    fn memory_read_und_write() {
+        struct MemBackend {
+            mem: [u8; 16],
+        }
+        impl Backend for MemBackend {
+            fn name(&self) -> &'static str { "mem" }
+            fn instruction_pointer(&self) -> bruh_core::GuestPhys { bruh_core::GuestPhys::new(0) }
+            fn step(&mut self) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn run(&mut self, _budget: u64) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn read_guest(&self, gpa: u64, len: usize) -> Result<Vec<u8>> {
+                let start = gpa as usize;
+                Ok(self.mem[start..start + len].to_vec())
+            }
+            fn write_guest(&mut self, gpa: u64, bytes: &[u8]) -> Result<()> {
+                let start = gpa as usize;
+                self.mem[start..start + bytes.len()].copy_from_slice(bytes);
+                Ok(())
+            }
+            fn snapshot(&self) -> Result<crate::CpuSnapshot> {
+                Ok(crate::CpuSnapshot { rip: 0x100, rsp: 0x200, rax: 0x33, rflags: 2, cr0: 0, cr3: 0, cr4: 0, efer: 0 })
+            }
+        }
+
+        let mut b = MemBackend { mem: [0; 16] };
+        let (reply, _) = handle_packet(&mut b, "M0004,02:aabb");
+        assert_eq!(reply, "OK");
+        let (reply, _) = handle_packet(&mut b, "m0004,02");
+        assert_eq!(reply, "aabb");
+
+        let (g, _) = handle_packet(&mut b, "g");
+        assert_eq!(g.len(), 24 * 16);
+        assert!(g.starts_with(&le_u64_hex(0x33))); // rax
     }
 }

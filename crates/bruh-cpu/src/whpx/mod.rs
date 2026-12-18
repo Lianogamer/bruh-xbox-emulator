@@ -770,6 +770,26 @@ impl Backend for WhpxBackend {
         self.write_reg_u64(reg, merged)
     }
 
+    fn snapshot(&self) -> Result<crate::CpuSnapshot> {
+        WhpxBackend::snapshot(self)
+    }
+
+    fn read_guest(&self, gpa: u64, len: usize) -> Result<Vec<u8>> {
+        WhpxBackend::read_guest(self, gpa, len)
+    }
+
+    fn write_guest(&mut self, gpa: u64, bytes: &[u8]) -> Result<()> {
+        WhpxBackend::write_guest(self, gpa, bytes)
+    }
+
+    fn read_reg_u64(&self, reg: u32) -> Result<u64> {
+        WhpxBackend::read_reg_u64(self, reg)
+    }
+
+    fn write_reg_u64(&mut self, reg: u32, value: u64) -> Result<()> {
+        WhpxBackend::write_reg_u64(self, reg, value)
+    }
+
     fn step(&mut self) -> Result<ExitReason> {
         if self.halted {
             return Ok(ExitReason::Halted);
