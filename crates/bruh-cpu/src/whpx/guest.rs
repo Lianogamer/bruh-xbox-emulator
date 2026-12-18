@@ -111,6 +111,13 @@ fn push_u32(buf: &mut Vec<u8>, value: u32) {
     buf.extend_from_slice(&value.to_le_bytes());
 }
 
+fn emit_mov_m32_imm32(code: &mut Vec<u8>, addr: u32, value: u32) {
+    // C7 /0 disp32, imm32 (mod=00, rm=101 => absolute disp32)
+    code.extend_from_slice(&[0xC7, 0x05]);
+    push_u32(code, addr);
+    push_u32(code, value);
+}
+
 /// Baut einen Flat-32-Gast, der 32x32 RGBA-Pixel bei 0x4000 schreibt
 /// ("BRUH"-Balken) und dann MMIO-Present auslöst.
 fn build_framebuffer_payload() -> Vec<u8> {
@@ -149,10 +156,12 @@ fn build_framebuffer_payload() -> Vec<u8> {
         }
     }
 
-    // MMIO-Present: mov eax, 0x10000; mov dword [eax], 0xDEADBEEF; hlt
-    code.extend_from_slice(&[0xb8]);
-    push_u32(&mut code, 0x0001_0000);
-    code.extend_from_slice(&[0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde]);
+    // Scanout programmieren und Present triggern.
+    emit_mov_m32_imm32(&mut code, 0x0001_0004, 0x0000_4000); // FB_GPA_LO
+    emit_mov_m32_imm32(&mut code, 0x0001_000C, 32);          // WIDTH
+    emit_mov_m32_imm32(&mut code, 0x0001_0010, 32);          // HEIGHT
+    emit_mov_m32_imm32(&mut code, 0x0001_0014, 128);         // PITCH
+    emit_mov_m32_imm32(&mut code, 0x0001_0000, 1);           // CONTROL = present
     code.push(0xf4);
     code
 }
@@ -233,8 +242,11 @@ mod tests {
     fn framebuffer_payload_endet_mit_mmio_und_hlt() {
         let payload = build_framebuffer_payload();
         assert!(payload.len() > 32);
-        assert_eq!(&payload[payload.len() - 7..payload.len() - 1], &[0xc7, 0x00, 0xef, 0xbe, 0xad, 0xde]);
-        assert_eq!(*payload.last().unwrap(), 0xf4);
+        // Letzte Instruktion: mov dword [0x00010000], 1 ; hlt
+        assert_eq!(
+            &payload[payload.len() - 11..],
+            &[0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4]
+        );
     }
 
     #[test]

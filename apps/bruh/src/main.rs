@@ -222,7 +222,7 @@ fn run_guest(name: &str) {
 
     let debug = Rc::new(RefCell::new(DebugPort::default()));
     let debugcon = Rc::new(RefCell::new(DebugCon::default()));
-    let present = Rc::new(RefCell::new(PresentMmio::with_scanout(0x4000, 32, 32)));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
     let mut bus = Bus::new();
     bus.add_io(Box::new(debug.clone()));
     bus.add_io(Box::new(debugcon.clone()));
@@ -248,7 +248,10 @@ fn run_guest(name: &str) {
     if p.has_scanout() && !p.writes.is_empty() {
         use bruh_gpu::framebuffer::Framebuffer;
         use bruh_gpu::Scanout;
-        let scanout = Scanout::rgba8(bruh_core::GuestPhys::new(p.scanout_gpa), p.scanout_width, p.scanout_height);
+        let mut scanout = Scanout::rgba8(bruh_core::GuestPhys::new(p.scanout_gpa), p.scanout_width, p.scanout_height);
+        if p.scanout_pitch_bytes > 0 {
+            scanout.pitch_bytes = p.scanout_pitch_bytes;
+        }
         let bytes = machine
             .cpu
             .read_guest(p.scanout_gpa, scanout.byte_len())
@@ -256,7 +259,7 @@ fn run_guest(name: &str) {
         let fb = Framebuffer::from_rgba(p.scanout_width, p.scanout_height, bytes).expect("gültige RGBA-Länge");
         let path = std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_framebuffer.ppm");
         fb.write_ppm(&path).expect("PPM schreiben");
-        println!("Framebuffer geschrieben: {} ({}x{} @ 0x{:x})", path.display(), p.scanout_width, p.scanout_height, p.scanout_gpa);
+        println!("Framebuffer geschrieben: {} ({}x{} pitch={} @ 0x{:x})", path.display(), p.scanout_width, p.scanout_height, scanout.pitch_bytes, p.scanout_gpa);
     }
 }
 

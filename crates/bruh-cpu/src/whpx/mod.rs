@@ -696,33 +696,27 @@ impl WhpxBackend {
             });
         }
 
-        if gpa != MMIO_GPA {
+        if !(MMIO_GPA..=0x0001_0014).contains(&gpa) {
             return Err(Error::Backend("unerwartete MMIO-Adresse im POC"));
         }
         if !write {
             return Err(Error::Backend("MMIO-Read ist im POC noch nicht implementiert"));
         }
 
-        let instruction = &bytes[4..4 + byte_count.min(16)];
-        if instruction_length != STORE_LEN
-            || instruction.first() != Some(&0xc7)
-            || instruction.get(1) != Some(&0x00)
-        {
-            return Err(Error::Backend("unerwartete MMIO-Instruktion im POC"));
-        }
-
-        let value = u32::from_le_bytes(
-            instruction[2..6]
-                .try_into()
-                .expect("4 Bytes Immediate"),
-        );
-        self.mmio_writes.push((gpa, value));
+        let instruction = &self.last_instruction_bytes[..byte_count.min(16)];
+        let (src, size) = decode_store_source(instruction)
+            .ok_or(Error::Backend("unerwartete MMIO-Instruktion im POC"))?;
+        let value = match src {
+            StoreSource::Imm(v) => v,
+            StoreSource::Reg(reg) => self.read_reg_u64(reg)?,
+        };
+        self.mmio_writes.push((gpa, value as u32));
         self.advance_rip_by(instruction_length)?;
         Ok(ExitReason::Mmio {
             addr: gpa,
             write: true,
-            value: value as u64,
-            size: 4,
+            value,
+            size,
             instruction_len: instruction_length as u8,
         })
     }
