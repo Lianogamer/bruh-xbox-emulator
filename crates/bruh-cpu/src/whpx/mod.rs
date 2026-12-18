@@ -78,6 +78,8 @@ pub enum WhpxGuestMode {
     Flat32DebugCallArg,
     /// Flacher Protected Mode. Zeichnet 32x32-RGBA in RAM und signalisiert Present via MMIO.
     Flat32Framebuffer,
+    /// Flacher Protected Mode. Wie Framebuffer, aber mit gepaddetem Pitch (256).
+    Flat32FramebufferPadded,
 }
 
 impl WhpxGuestMode {
@@ -91,6 +93,7 @@ impl WhpxGuestMode {
             Self::Flat32DebugCallAbi => GuestMode::Flat32DebugCallAbi,
             Self::Flat32DebugCallArg => GuestMode::Flat32DebugCallArg,
             Self::Flat32Framebuffer => GuestMode::Flat32Framebuffer,
+            Self::Flat32FramebufferPadded => GuestMode::Flat32FramebufferPadded,
         }
     }
 }

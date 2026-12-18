@@ -86,6 +86,7 @@ pub(super) enum GuestMode {
     Flat32DebugCallAbi,
     Flat32DebugCallArg,
     Flat32Framebuffer,
+    Flat32FramebufferPadded,
 }
 
 impl GuestMode {
@@ -99,6 +100,7 @@ impl GuestMode {
             Self::Flat32DebugCallAbi => PAYLOAD_FLAT32_DEBUGCALL_ABI.to_vec(),
             Self::Flat32DebugCallArg => PAYLOAD_FLAT32_DEBUGCALL_ARG.to_vec(),
             Self::Flat32Framebuffer => build_framebuffer_payload(),
+            Self::Flat32FramebufferPadded => build_framebuffer_payload_with_pitch(256),
         }
     }
 
@@ -121,16 +123,26 @@ fn emit_mov_m32_imm32(code: &mut Vec<u8>, addr: u32, value: u32) {
 /// Baut einen Flat-32-Gast, der 32x32 RGBA-Pixel bei 0x4000 schreibt
 /// ("BRUH"-Balken) und dann MMIO-Present auslöst.
 fn build_framebuffer_payload() -> Vec<u8> {
-    let mut code = Vec::new();
+    build_framebuffer_payload_with_pitch(128)
+}
 
-    // mov edi, 0x4000; mov ecx, 1024; mov eax, bg; rep stosd
-    code.extend_from_slice(&[0xbf]);
-    push_u32(&mut code, 0x4000);
-    code.extend_from_slice(&[0xb9]);
-    push_u32(&mut code, 32 * 32);
-    code.extend_from_slice(&[0xb8]);
-    push_u32(&mut code, 0xff18_1010);
-    code.extend_from_slice(&[0xf3, 0xab]);
+fn build_framebuffer_payload_with_pitch(pitch: u32) -> Vec<u8> {
+    let mut code = Vec::new();
+    let width = 32u32;
+    let height = 32u32;
+    let row_dwords = pitch / 4;
+
+    // Hintergrund zeilenweise füllen (pitch-aware).
+    for row in 0..height {
+        let addr = 0x4000 + row * pitch;
+        code.extend_from_slice(&[0xbf]); // mov edi, addr
+        push_u32(&mut code, addr);
+        code.extend_from_slice(&[0xb9]); // mov ecx, row_dwords
+        push_u32(&mut code, row_dwords);
+        code.extend_from_slice(&[0xb8]); // mov eax, bg
+        push_u32(&mut code, 0xff18_1010);
+        code.extend_from_slice(&[0xf3, 0xab]); // rep stosd
+    }
 
     // Vier farbige Balken als "BRUH"-Markierung.
     let bars: &[(u32, u32, u32)] = &[
@@ -141,7 +153,7 @@ fn build_framebuffer_payload() -> Vec<u8> {
     ];
     for (x, w, color) in bars {
         for row in 8u32..24u32 {
-            let addr = 0x4000 + (row * 32 + x) * 4;
+            let addr = 0x4000 + row * pitch + x * 4;
             // mov edi, addr
             code.extend_from_slice(&[0xbf]);
             push_u32(&mut code, addr);
@@ -158,9 +170,9 @@ fn build_framebuffer_payload() -> Vec<u8> {
 
     // Scanout programmieren und Present triggern.
     emit_mov_m32_imm32(&mut code, 0x0001_0004, 0x0000_4000); // FB_GPA_LO
-    emit_mov_m32_imm32(&mut code, 0x0001_000C, 32);          // WIDTH
-    emit_mov_m32_imm32(&mut code, 0x0001_0010, 32);          // HEIGHT
-    emit_mov_m32_imm32(&mut code, 0x0001_0014, 128);         // PITCH
+    emit_mov_m32_imm32(&mut code, 0x0001_000C, width);       // WIDTH
+    emit_mov_m32_imm32(&mut code, 0x0001_0010, height);      // HEIGHT
+    emit_mov_m32_imm32(&mut code, 0x0001_0014, pitch);       // PITCH
     emit_mov_m32_imm32(&mut code, 0x0001_0000, 1);           // CONTROL = present
     code.push(0xf4);
     code
@@ -265,5 +277,14 @@ mod tests {
         assert_eq!(u64::from_le_bytes(ram[PDPT..PDPT + 8].try_into().unwrap()), (PD as u64) | 0x63);
         assert_eq!(u64::from_le_bytes(ram[PD..PD + 8].try_into().unwrap()), 0xe3);
         assert_eq!(&ram[CODE..CODE + PAYLOAD_LONG64_MMIO.len()], PAYLOAD_LONG64_MMIO);
+    }
+
+    #[test]
+    fn framebuffer_padded_payload_setzt_pitch_256() {
+        let payload = build_framebuffer_payload_with_pitch(256);
+        assert!(payload.ends_with(&[0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4]));
+        // Pitch-Register write: mov dword [0x00010014], 256
+        let needle = [0xC7, 0x05, 0x14, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00];
+        assert!(payload.windows(needle.len()).any(|w| w == needle));
     }
 }
