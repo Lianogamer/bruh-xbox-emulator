@@ -210,7 +210,7 @@ Golden-Frame-Vergleich im CI.
 2. **MMIO/Instruktions-Decode robuster:** mehr Opcodes (u. a. `0x89/0x8A/0x8B` Schreib/Lesepfade, SIB, REX.RBX, `0xC7` mit REX.W/16-bit), Fehler sauber melden, Tests pro Opcode-Form.
 3. **Debugcall-ABI v0.2:** Register-Args (RBX/RCX/RDX) zusätzlich zum Port-Arg, strukturierte Return-Codes, Dokument als `docs/abi.md`.
 4. **GDB-Stub ausbauen:** `P` (Reg-Write), vollständigeres x86_64-Register-Mapping (WHPX-IDs), Breakpoint-Semantik bei stehendem RIP, Interrupt/Ctrl-C, optional Step/Continue über `Machine+Bus`.
-5. **Present/Scanout-MMIO:** Registerlayout (GPA/Width/Height/Pitch/Trigger) statt hart kodiert; Dump/Present-Event über Device.
+5. **Present/Scanout-MMIO:** Registerlayout begonnen (Control/FB_GPA_LO_HI/Width/Height/Pitch an `0x0001_0000`); Gast programmiert Scanout noch nicht selbst, Dump-Pfad nutzt Device-Config. Als Nächstes: Gast setzt Register, Pitch-aware Dump, Present-Events.
 
 ### Danach
 6. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events.

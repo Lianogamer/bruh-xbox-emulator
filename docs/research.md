@@ -50,7 +50,8 @@ Diese ABI ist **nur** für Bruh-Testgäste/Debugpfad, nicht Xbox-kompatibel.
 | `0x00FD` | IN | letztes Debugcall-Result lesen (AL/AX/EAX) |
 | `0x00FC` | OUT/IN | Debugcall-Arg0 setzen/lesen (u32) |
 | `0x00E9` | OUT | DebugCon-Byte ausgeben (Low-Byte) |
-| `0x0001_0000` | MMIO write/read | Present/Status-MMIO (POC); Raw-Dispatch meldet Exit, Bus-Device kann behandeln |
+| `0x0001_0000 + 0x00` | MMIO write/read | Present-Control/Status (bit0 = present trigger, read = present_count) |
+| `0x0001_0000 + 0x04..0x14` | MMIO write/read | Scanout-Register (FB_GPA_LO/HI, WIDTH, HEIGHT, PITCH) |
 
 Aktuelle Debugcall-Funktionen:
 - `0x00` `Nop` → Result 0
