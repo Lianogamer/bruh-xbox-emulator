@@ -15,7 +15,7 @@ fn usage() {
     eprintln!("  bruh smoke               WHPX-Phase-1-Smoketest");
     eprintln!("  bruh trace               WHPX-Trace als JSONL");
     eprintln!("  bruh machine-smoke       Machine+Bus raw-dispatch smoke (WHPX)");
-    eprintln!("  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|mmio|io|long64-mmio)");
+    eprintln!("  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|mmio|io|long64-mmio)");
     eprintln!("  bruh gdb <guest> [addr]  GDB-RSP-Stub über TCP (Default 127.0.0.1:1234)");
     eprintln!("  bruh gpu-demo [out.ppm]  Testpattern rendern (Software-GPU/Framebuffer)");
     eprintln!("  bruh version             Version anzeigen");
@@ -203,11 +203,12 @@ fn run_guest(name: &str) {
         "debugcall-arg" => WhpxGuestMode::Flat32DebugCallArg,
         "framebuffer" => WhpxGuestMode::Flat32Framebuffer,
         "framebuffer-padded" => WhpxGuestMode::Flat32FramebufferPadded,
+        "framebuffer-bad-pitch" => WhpxGuestMode::Flat32FramebufferBadPitch,
         "mmio" => WhpxGuestMode::Flat32Mmio,
         "io" => WhpxGuestMode::Flat32Io,
         "long64-mmio" => WhpxGuestMode::Long64Mmio,
         other => {
-            eprintln!("Unbekannter Gast: {other} (erwartet: debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|mmio|io|long64-mmio)");
+            eprintln!("Unbekannter Gast: {other} (erwartet: debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|mmio|io|long64-mmio)");
             return;
         }
     };

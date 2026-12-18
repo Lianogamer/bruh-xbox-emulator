@@ -80,6 +80,8 @@ pub enum WhpxGuestMode {
     Flat32Framebuffer,
     /// Flacher Protected Mode. Wie Framebuffer, aber mit gepaddetem Pitch (256).
     Flat32FramebufferPadded,
+    /// Flacher Protected Mode. Deklariert absichtlich ungültigen Pitch (zu klein).
+    Flat32FramebufferBadPitch,
 }
 
 impl WhpxGuestMode {
@@ -94,6 +96,7 @@ impl WhpxGuestMode {
             Self::Flat32DebugCallArg => GuestMode::Flat32DebugCallArg,
             Self::Flat32Framebuffer => GuestMode::Flat32Framebuffer,
             Self::Flat32FramebufferPadded => GuestMode::Flat32FramebufferPadded,
+            Self::Flat32FramebufferBadPitch => GuestMode::Flat32FramebufferBadPitch,
         }
     }
 }
