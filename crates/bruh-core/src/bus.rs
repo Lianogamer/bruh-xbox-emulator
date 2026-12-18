@@ -198,6 +198,15 @@ pub const PRESENT_REG_WIDTH: u64 = PRESENT_MMIO_BASE + 0xC;
 pub const PRESENT_REG_HEIGHT: u64 = PRESENT_MMIO_BASE + 0x10;
 pub const PRESENT_REG_PITCH: u64 = PRESENT_MMIO_BASE + 0x14;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentEvent {
+    pub scanout_gpa: u64,
+    pub width: u32,
+    pub height: u32,
+    pub pitch_bytes: u32,
+    pub present_count: u64,
+}
+
 /// Minimaler MMIO-Present/Scanout-Device (POC).
 /// Registerlayout (32-bit): +0x00 control/trigger, +0x04 fb_gpa_lo, +0x08 fb_gpa_hi,
 /// +0x0c width, +0x10 height, +0x14 pitch_bytes.
@@ -210,6 +219,7 @@ pub struct PresentMmio {
     pub scanout_height: u32,
     pub scanout_pitch_bytes: u32,
     pub present_count: u64,
+    pub events: Vec<PresentEvent>,
 }
 
 impl PresentMmio {
@@ -222,11 +232,22 @@ impl PresentMmio {
             scanout_height,
             scanout_pitch_bytes: scanout_width.saturating_mul(4),
             present_count: 0,
+            events: Vec::new(),
         }
     }
 
     pub fn has_scanout(&self) -> bool {
         self.scanout_width > 0 && self.scanout_height > 0
+    }
+
+    pub fn snapshot_event(&self) -> PresentEvent {
+        PresentEvent {
+            scanout_gpa: self.scanout_gpa,
+            width: self.scanout_width,
+            height: self.scanout_height,
+            pitch_bytes: self.scanout_pitch_bytes,
+            present_count: self.present_count,
+        }
     }
 }
 
@@ -258,6 +279,7 @@ impl MmioDevice for PresentMmio {
                 self.writes.push((addr.0, value, size));
                 if value & 0x1 != 0 {
                     self.present_count += 1;
+                    self.events.push(self.snapshot_event());
                 }
                 self.read_value = self.present_count;
                 Ok(BusResult::Handled(0))
@@ -344,6 +366,24 @@ mod tests {
         assert_eq!(dev.scanout_gpa, 0x4000);
         assert_eq!(dev.mmio_read(GuestPhys::new(PRESENT_REG_WIDTH), 4).unwrap(), BusResult::Handled(32));
         assert_eq!(dev.mmio_read(GuestPhys::new(PRESENT_REG_PITCH), 4).unwrap(), BusResult::Handled(128));
+    }
+
+    #[test]
+    fn present_mmio_trigger_erzeugt_event_snapshot() {
+        let mut dev = PresentMmio::default();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000).unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32).unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 16).unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_PITCH), 4, 256).unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_CONTROL), 4, 1).unwrap();
+        assert_eq!(dev.present_count, 1);
+        assert_eq!(dev.events.len(), 1);
+        let ev = dev.events[0];
+        assert_eq!(ev.scanout_gpa, 0x4000);
+        assert_eq!(ev.width, 32);
+        assert_eq!(ev.height, 16);
+        assert_eq!(ev.pitch_bytes, 256);
+        assert_eq!(ev.present_count, 1);
     }
 
     #[test]

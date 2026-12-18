@@ -175,6 +175,9 @@ fn run_machine_smoke() {
         for e in &events { println!("{}", bruh_cpu::trace::TraceEvent::to_json_line(e)); }
         println!("debug-port writes: {:?}", debug.borrow().writes);
         println!("present writes: {}", present.borrow().writes.len());
+        for ev in &present.borrow().events {
+            println!("present-event: count={} gpa=0x{:x} {}x{} pitch={}", ev.present_count, ev.scanout_gpa, ev.width, ev.height, ev.pitch_bytes);
+        }
         println!("debugcon bytes: {:?}", debugcon.borrow().bytes);
         println!("rip=0x{:x}", machine.cpu.instruction_pointer().0);
     }
@@ -246,23 +249,33 @@ fn run_guest(name: &str) {
     println!("debugcon bytes: {:?}", debugcon.borrow().bytes);
     println!("rip=0x{:x}", machine.cpu.instruction_pointer().0);
 
-    let p = present.borrow();
-    if p.has_scanout() && !p.writes.is_empty() {
+    let (has_scanout, has_writes, scanout_gpa, scanout_w, scanout_h, scanout_pitch) = {
+        let p = present.borrow();
+        for ev in &p.events {
+            println!(
+                "present-event: count={} gpa=0x{:x} {}x{} pitch={}",
+                ev.present_count, ev.scanout_gpa, ev.width, ev.height, ev.pitch_bytes
+            );
+        }
+        (p.has_scanout(), !p.writes.is_empty(), p.scanout_gpa, p.scanout_width, p.scanout_height, p.scanout_pitch_bytes)
+    };
+
+    if has_scanout && has_writes {
         use bruh_gpu::framebuffer::Framebuffer;
         use bruh_gpu::Scanout;
-        let mut scanout = Scanout::rgba8(bruh_core::GuestPhys::new(p.scanout_gpa), p.scanout_width, p.scanout_height);
-        if p.scanout_pitch_bytes > 0 {
-            scanout.pitch_bytes = p.scanout_pitch_bytes;
+        let mut scanout = Scanout::rgba8(bruh_core::GuestPhys::new(scanout_gpa), scanout_w, scanout_h);
+        if scanout_pitch > 0 {
+            scanout.pitch_bytes = scanout_pitch;
         }
         let bytes = machine
             .cpu
-            .read_guest(p.scanout_gpa, scanout.byte_len())
+            .read_guest(scanout_gpa, scanout.byte_len())
             .expect("Framebuffer lesbar");
         match Framebuffer::from_scanout(scanout, bytes) {
             Ok(fb) => {
                 let path = std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_framebuffer.ppm");
                 fb.write_ppm(&path).expect("PPM schreiben");
-                println!("Framebuffer geschrieben: {} ({}x{} pitch={} @ 0x{:x})", path.display(), p.scanout_width, p.scanout_height, scanout.pitch_bytes, p.scanout_gpa);
+                println!("Framebuffer geschrieben: {} ({}x{} pitch={} @ 0x{:x})", path.display(), scanout_w, scanout_h, scanout.pitch_bytes, scanout_gpa);
             }
             Err(err) => eprintln!("Scanout ungültig: {err}"),
         }
