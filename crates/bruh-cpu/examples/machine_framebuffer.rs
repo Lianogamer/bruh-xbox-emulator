@@ -2,6 +2,9 @@
 
 #[cfg(windows)]
 fn main() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use bruh_core::bus::{Bus, PresentMmio};
     use bruh_cpu::{
         machine::Machine,
@@ -19,14 +22,16 @@ fn main() {
     };
     cpu.set_auto_handle(false);
 
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
     let mut bus = Bus::new();
-    bus.add_mmio(Box::new(PresentMmio::default()));
+    bus.add_mmio(Box::new(present.clone()));
     let mut machine = Machine::new(cpu, bus);
 
     let events = machine.run_traced(200_000).expect("run");
     for event in &events {
         println!("{}", event.to_json_line());
     }
+    println!("Present-Writes: {}", present.borrow().writes.len());
 
     let width = 32u32;
     let height = 32u32;

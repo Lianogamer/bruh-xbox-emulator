@@ -1,6 +1,9 @@
 //! Einfacher MMIO/IO-Bus für Phase 2.
 //! Phase 1 behandelte Exits im Backend; ab hier dispatcht die Machine.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use crate::{GuestPhys, Result};
 
 /// Ergebnis eines MMIO/IO-Zugriffs.
@@ -95,6 +98,8 @@ impl Bus {
     }
 }
 
+pub const DEBUGCALL_PORT: u16 = 0x00fd;
+
 /// Einfaches Log-Device für Debug-IO-Ports.
 #[derive(Default)]
 pub struct DebugPort {
@@ -107,7 +112,7 @@ impl IoDevice for DebugPort {
     }
 
     fn io_write(&mut self, port: u16, size: u8, value: u32) -> Result<BusResult> {
-        if port == 0xfd {
+        if port == DEBUGCALL_PORT {
             self.writes.push((port, value, size));
             return Ok(BusResult::Handled(0));
         }
@@ -140,6 +145,26 @@ impl MmioDevice for PresentMmio {
             return Ok(BusResult::Handled(self.read_value));
         }
         Ok(BusResult::Unhandled)
+    }
+}
+
+impl<T: MmioDevice> MmioDevice for Rc<RefCell<T>> {
+    fn name(&self) -> &'static str { "shared-mmio" }
+    fn mmio_read(&mut self, addr: GuestPhys, size: u8) -> Result<BusResult> {
+        self.borrow_mut().mmio_read(addr, size)
+    }
+    fn mmio_write(&mut self, addr: GuestPhys, size: u8, value: u64) -> Result<BusResult> {
+        self.borrow_mut().mmio_write(addr, size, value)
+    }
+}
+
+impl<T: IoDevice> IoDevice for Rc<RefCell<T>> {
+    fn name(&self) -> &'static str { "shared-io" }
+    fn io_read(&mut self, port: u16, size: u8) -> Result<BusResult> {
+        self.borrow_mut().io_read(port, size)
+    }
+    fn io_write(&mut self, port: u16, size: u8, value: u32) -> Result<BusResult> {
+        self.borrow_mut().io_write(port, size, value)
     }
 }
 
