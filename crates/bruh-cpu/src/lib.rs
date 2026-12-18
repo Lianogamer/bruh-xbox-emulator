@@ -56,6 +56,12 @@ pub trait Backend {
     fn inject_io_read(&mut self, _value: u32, _size: u8) -> Result<()> {
         Err(Error::Unsupported("IO-Read-Injektion wird von diesem Backend nicht unterstützt"))
     }
+
+    /// Injiziert das Ergebnis eines MMIO-Reads. `instruction_bytes` sind die
+    /// Instruktionsbytes des faultenden Zugriffs (für Zielregister-Dekodierung).
+    fn inject_mmio_read(&mut self, _value: u64, _size: u8, _instruction_bytes: &[u8]) -> Result<()> {
+        Err(Error::Unsupported("MMIO-Read-Injektion wird von diesem Backend nicht unterstützt"))
+    }
 }
 
 /// Minimal-Backend für Tests: keinen Code ausführen, Exit zählen.

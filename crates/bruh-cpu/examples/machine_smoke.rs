@@ -2,7 +2,7 @@
 
 #[cfg(windows)]
 fn main() {
-    use bruh_core::bus::{Bus, BusResult, DebugPort, IoDevice};
+    use bruh_core::bus::{Bus, BusResult, DebugPort, IoDevice, PresentMmio};
     use bruh_cpu::{
         machine::Machine,
         whpx::{WhpxBackend, WhpxGuestMode},
@@ -57,6 +57,20 @@ fn main() {
     println!("== io-read ==");
     for event in &events { println!("{}", event.to_json_line()); }
     println!("rip=0x{:x}", machine3.cpu.instruction_pointer().0);
+    drop(machine3);
+
+    // MMIO read injection: mov eax,[0x10000] ; out 0xfd,al ; hlt
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).expect("whpx");
+    cpu.write_guest(0x7000, &[0xa1, 0x00, 0x00, 0x01, 0x00, 0xe6, 0xfd, 0xf4]).expect("guest write");
+    cpu.set_auto_handle(false);
+    let mut bus = Bus::new();
+    bus.add_mmio(Box::new(PresentMmio { writes: Vec::new(), read_value: 0x5a }));
+    bus.add_io(Box::new(DebugPort::default()));
+    let mut machine4 = Machine::new(cpu, bus);
+    let events = machine4.run_traced(16).expect("run");
+    println!("== mmio-read ==");
+    for event in &events { println!("{}", event.to_json_line()); }
+    println!("rip=0x{:x}", machine4.cpu.instruction_pointer().0);
 }
 
 #[cfg(not(windows))]

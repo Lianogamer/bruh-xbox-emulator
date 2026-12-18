@@ -101,6 +101,7 @@ pub struct WhpxBackend {
     hypercalls: Vec<u32>,
     io_writes: Vec<(u16, u32, u8)>,
     auto_handle: bool,
+    last_instruction_bytes: [u8; 16],
 }
 
 fn code_segment(long_mode: bool) -> WhvRegisterValue {
@@ -128,6 +129,92 @@ fn table_register() -> WhvRegisterValue {
         limit: 0xffff,
         base: 0,
     })
+}
+
+fn reg_from_index(index: u8) -> Option<u32> {
+    Some(match index & 0x7 {
+        0 => api::REG_RAX,
+        1 => api::REG_RCX,
+        2 => api::REG_RDX,
+        3 => api::REG_RBX,
+        4 => api::REG_RSP,
+        5 => api::REG_RBP,
+        6 => api::REG_RSI,
+        7 => api::REG_RDI,
+        _ => return None,
+    })
+}
+
+fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
+    let mut i = 0usize;
+    let mut has_rex = false;
+    while i < available.min(bytes.len()) {
+        match bytes[i] {
+            0x66 | 0x67 | 0xf0 | 0xf2 | 0xf3 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => i += 1,
+            0x40..=0x4f => { has_rex = true; i += 1; }
+            _ => break,
+        }
+    }
+    let op = *bytes.get(i)?;
+    let rest = |n: usize| -> Option<u8> { Some((i + n) as u8) };
+    match op {
+        0xa0 | 0xa2 | 0xe4 | 0xe6 => rest(2), // + imm8
+        0xa1 | 0xa3 if !has_rex => rest(5),     // moffs32
+        0xa1 | 0xa3 => rest(9),                 // moffs64 with REX.W (approx, rare)
+        0xc7 => {
+            let modrm = *bytes.get(i + 1)?;
+            let modbits = modrm >> 6;
+            let rm = modrm & 7;
+            let sib = modbits != 3 && rm == 4;
+            let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
+            let imm = 4;
+            let base = 2 + if sib { 1 } else { 0 } + disp + imm;
+            rest(base)
+        }
+        0x88..=0x8b => {
+            let modrm = *bytes.get(i + 1)?;
+            let modbits = modrm >> 6;
+            let rm = modrm & 7;
+            let sib = modbits != 3 && rm == 4;
+            let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
+            rest(2 + if sib { 1 } else { 0 } + disp)
+        }
+        0xf4 => rest(1),
+        _ => None,
+    }
+}
+
+fn decode_load_destination(bytes: &[u8]) -> Option<(u32, u8)> {
+    let mut i = 0usize;
+    let mut rex = 0u8;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match b {
+            0x66 | 0x67 | 0xf2 | 0xf3 => { i += 1; continue; }
+            0x40..=0x4f => { rex = b; i += 1; continue; }
+            _ => break,
+        }
+    }
+    let opcode = *bytes.get(i)?;
+    match opcode {
+        0x8a => {
+            let modrm = *bytes.get(i + 1)?;
+            let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
+            Some((reg_from_index(reg)?, 1))
+        }
+        0x8b => {
+            let modrm = *bytes.get(i + 1)?;
+            let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
+            let size = if rex & 0x08 != 0 { 8 } else { 4 };
+            Some((reg_from_index(reg)?, size))
+        }
+        0xa0 => Some((REG_RAX, 1)),
+        0xa1 => {
+            let size = if rex & 0x08 != 0 { 8 } else { 4 };
+            Some((REG_RAX, size))
+        }
+        _ => None,
+    }
 }
 
 fn initial_registers(mode: WhpxGuestMode) -> Vec<(u32, WhvRegisterValue)> {
@@ -271,6 +358,7 @@ impl WhpxBackend {
             hypercalls: Vec::new(),
             io_writes: Vec::new(),
             auto_handle: true,
+            last_instruction_bytes: [0; 16],
         })
     }
 
@@ -459,12 +547,22 @@ impl WhpxBackend {
     /// Parst `WHV_MEMORY_ACCESS_CONTEXT` (40 Bytes, WinHvPlatformDefs.h):
     /// `[0] InstructionByteCount, [1..4] Reserved, [4..20] InstructionBytes,
     ///  [20..24] AccessInfo, [24..32] Gpa, [32..40] Gva`.
-    fn handle_mmio(&mut self, bytes: &[u8], instruction_length: u64) -> Result<ExitReason> {
+    fn handle_mmio(&mut self, bytes: &[u8], vp_instruction_length: u64) -> Result<ExitReason> {
         let byte_count = bytes[0] as usize;
         let access_info =
             u32::from_le_bytes(bytes[20..24].try_into().expect("4 Bytes AccessInfo"));
         let gpa = u64::from_le_bytes(bytes[24..32].try_into().expect("8 Bytes Gpa"));
         let write = access_info & 0x3 == 1;
+        self.last_instruction_bytes.copy_from_slice(&bytes[4..20]);
+
+        // Decoder bevorzugen: VP-Exit-Length ist bei MMIO teils unzuverlässig.
+        let instruction_length = if let Some(len) = decode_instruction_len(&self.last_instruction_bytes, byte_count) {
+            len as u64
+        } else if vp_instruction_length > 0 {
+            vp_instruction_length
+        } else {
+            STORE_LEN
+        };
 
         if !self.auto_handle {
             let mut value = 0u64;
@@ -545,6 +643,20 @@ impl Backend for WhpxBackend {
             _ => value as u64,
         };
         self.write_reg_u64(REG_RAX, merged)
+    }
+
+    fn inject_mmio_read(&mut self, value: u64, _size: u8, _instruction_bytes: &[u8]) -> Result<()> {
+        let (reg, size) = decode_load_destination(&self.last_instruction_bytes)
+            .ok_or(Error::Backend("MMIO-Read: Zielregister nicht dekodierbar"))?;
+        let current = self.read_reg_u64(reg)?;
+        let merged = match size {
+            1 => (current & !0xff) | (value & 0xff),
+            2 => (current & !0xffff) | (value & 0xffff),
+            4 => value & 0xffff_ffff,
+            8 => value,
+            _ => value,
+        };
+        self.write_reg_u64(reg, merged)
     }
 
     fn step(&mut self) -> Result<ExitReason> {

@@ -1,7 +1,7 @@
 //! Einfacher MMIO/IO-Bus für Phase 2.
 //! Phase 1 behandelte Exits im Backend; ab hier dispatcht die Machine.
 
-use crate::{Error, GuestPhys, Result};
+use crate::{GuestPhys, Result};
 
 /// Ergebnis eines MMIO/IO-Zugriffs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl Bus {
                 handled => return Ok(handled),
             }
         }
-        Err(Error::InvalidAddress(addr.0))
+        Ok(BusResult::Unhandled)
     }
 
     pub fn mmio_read(&mut self, addr: GuestPhys, size: u8) -> Result<BusResult> {
@@ -71,7 +71,7 @@ impl Bus {
                 handled => return Ok(handled),
             }
         }
-        Err(Error::InvalidAddress(addr.0))
+        Ok(BusResult::Unhandled)
     }
 
     pub fn io_write(&mut self, port: u16, size: u8, value: u32) -> Result<BusResult> {
@@ -81,7 +81,7 @@ impl Bus {
                 handled => return Ok(handled),
             }
         }
-        Err(Error::InvalidAddress(port as u64))
+        Ok(BusResult::Unhandled)
     }
 
     pub fn io_read(&mut self, port: u16, size: u8) -> Result<BusResult> {
@@ -91,7 +91,7 @@ impl Bus {
                 handled => return Ok(handled),
             }
         }
-        Err(Error::InvalidAddress(port as u64))
+        Ok(BusResult::Unhandled)
     }
 }
 
@@ -115,6 +115,34 @@ impl IoDevice for DebugPort {
     }
 }
 
+/// Minimaler MMIO-Present/Status-Device (POC): 0x10000.
+#[derive(Default)]
+pub struct PresentMmio {
+    pub writes: Vec<(u64, u64, u8)>,
+    pub read_value: u64,
+}
+
+impl MmioDevice for PresentMmio {
+    fn name(&self) -> &'static str {
+        "present-mmio"
+    }
+
+    fn mmio_write(&mut self, addr: GuestPhys, size: u8, value: u64) -> Result<BusResult> {
+        if addr.0 == 0x0001_0000 {
+            self.writes.push((addr.0, value, size));
+            return Ok(BusResult::Handled(0));
+        }
+        Ok(BusResult::Unhandled)
+    }
+
+    fn mmio_read(&mut self, addr: GuestPhys, _size: u8) -> Result<BusResult> {
+        if addr.0 == 0x0001_0000 {
+            return Ok(BusResult::Handled(self.read_value));
+        }
+        Ok(BusResult::Unhandled)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +152,15 @@ mod tests {
         let mut bus = Bus::new();
         bus.add_io(Box::new(DebugPort::default()));
         assert_eq!(bus.io_write(0xfd, 1, 0x42).unwrap(), BusResult::Handled(0));
-        assert!(bus.io_write(0x80, 1, 0).is_err());
+        assert_eq!(bus.io_write(0x80, 1, 0).unwrap(), BusResult::Unhandled);
+    }
+
+    #[test]
+    fn present_mmio_nimmt_0x10000() {
+        let mut bus = Bus::new();
+        bus.add_mmio(Box::new(PresentMmio { writes: Vec::new(), read_value: 0x55 }));
+        assert_eq!(bus.mmio_write(GuestPhys::new(0x10000), 4, 0xdead_beef).unwrap(), BusResult::Handled(0));
+        assert_eq!(bus.mmio_read(GuestPhys::new(0x10000), 4).unwrap(), BusResult::Handled(0x55));
+        assert_eq!(bus.mmio_read(GuestPhys::new(0x20000), 4).unwrap(), BusResult::Unhandled);
     }
 }

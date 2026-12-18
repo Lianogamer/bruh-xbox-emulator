@@ -29,8 +29,10 @@ impl<B: Backend> Machine<B> {
                 let gpa = GuestPhys::new(addr);
                 if write {
                     let _ = self.bus.mmio_write(gpa, size, value);
-                } else {
-                    let _ = self.bus.mmio_read(gpa, size);
+                } else if let BusResult::Handled(v) = self.bus.mmio_read(gpa, size)?
+                    && !self.cpu.handles_exits()
+                {
+                    self.cpu.inject_mmio_read(v, size, &[])?;
                 }
                 if !self.cpu.handles_exits() {
                     self.cpu.advance_rip(instruction_len as u64)?;

@@ -141,6 +141,12 @@ pub(super) const REG_RDX: u32 = 0x0000_0002;
 #[allow(dead_code)]
 pub(super) const REG_RBX: u32 = 0x0000_0003;
 pub(super) const REG_RSP: u32 = 0x0000_0004;
+#[allow(dead_code)]
+pub(super) const REG_RBP: u32 = 0x0000_0005;
+#[allow(dead_code)]
+pub(super) const REG_RSI: u32 = 0x0000_0006;
+#[allow(dead_code)]
+pub(super) const REG_RDI: u32 = 0x0000_0007;
 pub(super) const REG_RIP: u32 = 0x0000_0010;
 pub(super) const REG_RFLAGS: u32 = 0x0000_0011;
 pub(super) const REG_ES: u32 = 0x0000_0012;
