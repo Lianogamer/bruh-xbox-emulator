@@ -145,7 +145,27 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
     if payload.starts_with('q') || payload.starts_with('v') {
         return GdbAction::Reply(String::new());
     }
-    if payload == "Hg0" || payload == "Hc0" || payload == "Hc-1" {
+    if let Some(rest) = payload.strip_prefix('p') {
+        if let Some(regno) = parse_hex_u64(rest) {
+            let snap = backend.snapshot();
+            let rip = backend.instruction_pointer().0;
+            let val = match (regno, snap) {
+                (0, Ok(s)) => s.rax,
+                (7, Ok(s)) => s.rsp,
+                (16, Ok(s)) => s.rip,
+                (17, Ok(s)) => s.rflags,
+                (16, Err(_)) => rip,
+                _ => 0,
+            };
+            return GdbAction::Reply(le_u64_hex(val));
+        }
+        return GdbAction::Reply("E01".to_string());
+    }
+    if payload.starts_with("Z0,") || payload.starts_with("z0,") {
+        // Breakpoints werden im serve()-Loop verwaltet; hier nur ACK.
+        return GdbAction::Reply("OK".to_string());
+    }
+    if payload == "Hg0" || payload == "Hc0" || payload == "Hc-1" || payload == "qTStatus" {
         return GdbAction::Reply("OK".to_string());
     }
     GdbAction::Reply(String::new())
@@ -210,7 +230,9 @@ fn write_packet<W: Write>(writer: &mut W, payload: &str) -> std::io::Result<()> 
 }
 
 /// Minimaler GDB-Stub-Loop über einem Stream (z. B. TcpStream).
+/// Minimaler GDB-Stub-Loop ueber einem Stream (z. B. TcpStream).
 pub fn serve<B: Backend, S: Read + Write>(backend: &mut B, mut stream: S) -> Result<()> {
+    let mut breakpoints: Vec<u64> = Vec::new();
     loop {
         let frame = read_packet(&mut stream).map_err(|_| crate::Error::Backend("gdb read failed"))?;
         let Some(frame) = frame else { return Ok(()); };
@@ -224,6 +246,27 @@ pub fn serve<B: Backend, S: Read + Write>(backend: &mut B, mut stream: S) -> Res
             continue;
         };
 
+        if let Some(rest) = payload.strip_prefix("Z0,") {
+            let addr_s = rest.split(',').next().unwrap_or("");
+            if let Some(addr) = parse_hex_u64(addr_s) {
+                if !breakpoints.contains(&addr) { breakpoints.push(addr); }
+                write_packet(&mut stream, "OK").map_err(|_| crate::Error::Backend("gdb write failed"))?;
+                continue;
+            }
+            write_packet(&mut stream, "E01").map_err(|_| crate::Error::Backend("gdb write failed"))?;
+            continue;
+        }
+        if let Some(rest) = payload.strip_prefix("z0,") {
+            let addr_s = rest.split(',').next().unwrap_or("");
+            if let Some(addr) = parse_hex_u64(addr_s) {
+                breakpoints.retain(|a| *a != addr);
+                write_packet(&mut stream, "OK").map_err(|_| crate::Error::Backend("gdb write failed"))?;
+                continue;
+            }
+            write_packet(&mut stream, "E01").map_err(|_| crate::Error::Backend("gdb write failed"))?;
+            continue;
+        }
+
         let (reply, action) = handle_packet(backend, payload);
         match action {
             GdbAction::Reply(_) => {
@@ -234,7 +277,13 @@ pub fn serve<B: Backend, S: Read + Write>(backend: &mut B, mut stream: S) -> Res
                 write_packet(&mut stream, &stop_reply(reason)).map_err(|_| crate::Error::Backend("gdb write failed"))?;
             }
             GdbAction::Continue => {
-                let reason = backend.run(100_000)?;
+                let mut reason = ExitReason::BudgetExhausted;
+                for _ in 0..100_000u64 {
+                    reason = backend.step()?;
+                    if reason == ExitReason::Halted { break; }
+                    let ip = backend.instruction_pointer().0;
+                    if breakpoints.contains(&ip) { break; }
+                }
                 write_packet(&mut stream, &stop_reply(reason)).map_err(|_| crate::Error::Backend("gdb write failed"))?;
             }
             GdbAction::Detach => {
@@ -303,5 +352,29 @@ mod tests {
         let (g, _) = handle_packet(&mut b, "g");
         assert_eq!(g.len(), 24 * 16);
         assert!(g.starts_with(&le_u64_hex(0x33))); // rax
+    }
+}
+
+#[cfg(test)]
+mod extra_gdb_tests {
+    use super::*;
+
+    #[test]
+    fn p_liefert_rip_aus_snapshot() {
+        struct B;
+        impl Backend for B {
+            fn name(&self) -> &'static str { "b" }
+            fn instruction_pointer(&self) -> bruh_core::GuestPhys { bruh_core::GuestPhys::new(0x1234) }
+            fn step(&mut self) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn run(&mut self, _budget: u64) -> Result<ExitReason> { Ok(ExitReason::Halted) }
+            fn snapshot(&self) -> Result<crate::CpuSnapshot> {
+                Ok(crate::CpuSnapshot { rip: 0x99, rsp: 0x77, rax: 0x55, rflags: 2, cr0: 0, cr3: 0, cr4: 0, efer: 0 })
+            }
+        }
+        let mut b = B;
+        let (reply, _) = handle_packet(&mut b, "p10"); // rip
+        assert_eq!(reply, super::le_u64_hex(0x99));
+        let (reply, _) = handle_packet(&mut b, "p0"); // rax
+        assert_eq!(reply, super::le_u64_hex(0x55));
     }
 }
