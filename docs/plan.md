@@ -208,8 +208,8 @@ Register-Snapshot, JSONL-Trace, gdbstub-Skeleton, Bus/DebugPort-Skeleton, Debugc
 Compat-Schema, Windows-first.
 
 **Nächste Schritte (Phase 2):**
-1. **Machine/Bus-Dispatch vervollständigen:** WHPX-Raw-Mode existiert (`set_auto_handle(false)`, `Machine` dispatcht + advance RIP; verifiziert mit Debugcall+MMIO). Als Nächstes: MMIO-Read-Rückgabewerte injizieren, Instruktions-Dekodierung generalisieren, Devices nicht nur loggen.
-2. **Gast-Hypercall-Protokoll:** Debugcall-Port `0xFD` formalisieren (Call-ID/Args/Rückgabe), dann MSR/Port-ABI für größere Syscall-Tabellen.
+1. **Machine/Bus-Dispatch vervollständigen:** WHPX-Raw-Mode existiert (`set_auto_handle(false)`, `Machine` dispatcht + advance RIP; verifiziert mit Debugcall+MMIO). IO/MMIO-Read-Injektion funktioniert (minimaler Decoder). Als Nächstes: Instruktions-Dekodierung generalisieren (mehr Opcodes/ModRM/SIB/Operandgrößen), MMIO-Read für mehr Registerbreiten, Devices nicht nur loggen.
+2. **Gast-Hypercall-Protokoll:** Debugcall-Port `0xFD` ist als Konstante/Enum (`DebugCall`) formalisiert (`Ping` etc.); `bruh run <guest>`/`machine-smoke` führen Gäste über Machine+Bus aus. Als Nächstes: Call-ID + Arg/Return-Register-Konvention, DebugCon/Present als Standardgeräte im Run-Pfad.
 3. **gdbstub-Server:** TCP, Reg/Mem-Read/Write, Breakpoints, Single-Step über Backend-Trait.
 4. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events.
 5. **KVM-Backend (Linux)** parallel zum WHPX-Pfad über dasselbe Backend-Trait.

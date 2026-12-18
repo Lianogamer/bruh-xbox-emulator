@@ -9,5 +9,6 @@ description = "Bruh CLI and future frontend"
 [dependencies]
 bruh-core.workspace = true
 bruh-cpu = { path = "../../crates/bruh-cpu" }
+bruh-gpu = { path = "../../crates/bruh-gpu" }
 bruh-loader = { path = "../../crates/bruh-loader" }
 bruh-compat = { path = "../../crates/bruh-compat" }

@@ -99,6 +99,26 @@ impl Bus {
 }
 
 pub const DEBUGCALL_PORT: u16 = 0x00fd;
+pub const DEBUGCON_PORT: u16 = 0x00e9;
+
+/// Minimaler Debugcall-Vertrag für eigene Testgäste (Port 0xFD).
+/// AL = Funktions-ID (Low-Byte des IO-Writes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugCall {
+    Nop,
+    Ping,
+    Unknown(u8),
+}
+
+impl DebugCall {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            0x00 => Self::Nop,
+            0x01 => Self::Ping,
+            other => Self::Unknown(other),
+        }
+    }
+}
 
 /// Einfaches Log-Device für Debug-IO-Ports.
 #[derive(Default)]
@@ -120,11 +140,34 @@ impl IoDevice for DebugPort {
     }
 }
 
+impl DebugPort {
+    pub fn calls(&self) -> impl Iterator<Item = DebugCall> + '_ {
+        self.writes.iter().map(|(_, value, _)| DebugCall::from_u8(*value as u8))
+    }
+}
+
 /// Minimaler MMIO-Present/Status-Device (POC): 0x10000.
 #[derive(Default)]
 pub struct PresentMmio {
     pub writes: Vec<(u64, u64, u8)>,
     pub read_value: u64,
+}
+
+/// Einfaches Debug-Console-Device (Port 0xE9), sammelt ausgegebene Bytes.
+#[derive(Default)]
+pub struct DebugCon {
+    pub bytes: Vec<u8>,
+}
+
+impl IoDevice for DebugCon {
+    fn name(&self) -> &'static str { "debugcon" }
+    fn io_write(&mut self, port: u16, _size: u8, value: u32) -> Result<BusResult> {
+        if port == DEBUGCON_PORT {
+            self.bytes.push((value & 0xff) as u8);
+            return Ok(BusResult::Handled(0));
+        }
+        Ok(BusResult::Unhandled)
+    }
 }
 
 impl MmioDevice for PresentMmio {
@@ -187,5 +230,22 @@ mod tests {
         assert_eq!(bus.mmio_write(GuestPhys::new(0x10000), 4, 0xdead_beef).unwrap(), BusResult::Handled(0));
         assert_eq!(bus.mmio_read(GuestPhys::new(0x10000), 4).unwrap(), BusResult::Handled(0x55));
         assert_eq!(bus.mmio_read(GuestPhys::new(0x20000), 4).unwrap(), BusResult::Unhandled);
+    }
+
+    #[test]
+    fn debugcon_sammelt_bytes() {
+        let mut bus = Bus::new();
+        bus.add_io(Box::new(DebugCon::default()));
+        assert_eq!(bus.io_write(DEBUGCON_PORT, 1, b'H' as u32).unwrap(), BusResult::Handled(0));
+        assert_eq!(bus.io_write(DEBUGCON_PORT, 1, b'i' as u32).unwrap(), BusResult::Handled(0));
+    }
+
+    #[test]
+    fn debugcall_wird_dekodiert() {
+        let mut port = DebugPort::default();
+        let _ = port.io_write(DEBUGCALL_PORT, 1, 0x01).unwrap();
+        let _ = port.io_write(DEBUGCALL_PORT, 1, 0xff).unwrap();
+        let calls: Vec<_> = port.calls().collect();
+        assert_eq!(calls, vec![DebugCall::Ping, DebugCall::Unknown(0xff)]);
     }
 }

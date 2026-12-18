@@ -8,12 +8,14 @@ use bruh_loader::inspect;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn usage() {
-    eprintln!("Bruh {VERSION} — Phase 0 Skeleton");
+    eprintln!("Bruh {VERSION} — Phase 2 Skeleton");
     eprintln!("  bruh profiles            Hardware-Profile anzeigen");
     eprintln!("  bruh inspect <datei>     Package-Endung erkennen");
     eprintln!("  bruh titles              Kompatibilitätsliste anzeigen");
     eprintln!("  bruh smoke               WHPX-Phase-1-Smoketest");
     eprintln!("  bruh trace               WHPX-Trace als JSONL");
+    eprintln!("  bruh machine-smoke       Machine+Bus raw-dispatch smoke (WHPX)");
+    eprintln!("  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|framebuffer)");
     eprintln!("  bruh version             Version anzeigen");
 }
 
@@ -129,6 +131,133 @@ fn run_trace() {
     println!("WHPX-Trace nur unter Windows verfügbar.");
 }
 
+#[cfg(windows)]
+fn run_machine_smoke() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode},
+        Backend,
+    };
+
+    let cases = [
+        ("flat32-debugcall", WhpxGuestMode::Flat32DebugCall),
+        ("flat32-framebuffer", WhpxGuestMode::Flat32Framebuffer),
+    ];
+
+    for (name, mode) in cases {
+        println!("== {name} ==");
+        let mut cpu = match WhpxBackend::new_with_mode(mode) {
+            Ok(cpu) => cpu,
+            Err(err) => {
+                eprintln!("WHPX nicht verfügbar: {err}");
+                return;
+            }
+        };
+        cpu.set_auto_handle(false);
+        let debug = Rc::new(RefCell::new(DebugPort::default()));
+        let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+        let present = Rc::new(RefCell::new(PresentMmio::default()));
+        let mut bus = Bus::new();
+        bus.add_io(Box::new(debug.clone()));
+        bus.add_io(Box::new(debugcon.clone()));
+        bus.add_mmio(Box::new(present.clone()));
+        let mut machine = Machine::new(cpu, bus);
+        let events = match machine.run_traced(200_000) {
+            Ok(events) => events,
+            Err(err) => { eprintln!("Lauf fehlgeschlagen: {err}"); continue; }
+        };
+        for e in &events { println!("{}", bruh_cpu::trace::TraceEvent::to_json_line(e)); }
+        println!("debug-port writes: {:?}", debug.borrow().writes);
+        println!("present writes: {}", present.borrow().writes.len());
+        println!("debugcon bytes: {:?}", debugcon.borrow().bytes);
+        println!("rip=0x{:x}", machine.cpu.instruction_pointer().0);
+    }
+}
+
+#[cfg(not(windows))]
+fn run_machine_smoke() {
+    println!("Machine-Smoke nur unter Windows verfügbar.");
+}
+
+#[cfg(windows)]
+fn run_guest(name: &str) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode},
+        Backend,
+    };
+
+    let mode = match name {
+        "debugcall" => WhpxGuestMode::Flat32DebugCall,
+        "framebuffer" => WhpxGuestMode::Flat32Framebuffer,
+        "mmio" => WhpxGuestMode::Flat32Mmio,
+        "io" => WhpxGuestMode::Flat32Io,
+        "long64-mmio" => WhpxGuestMode::Long64Mmio,
+        other => {
+            eprintln!("Unbekannter Gast: {other} (erwartet: debugcall|framebuffer|mmio|io|long64-mmio)");
+            return;
+        }
+    };
+
+    let mut cpu = match WhpxBackend::new_with_mode(mode) {
+        Ok(cpu) => cpu,
+        Err(err) => {
+            eprintln!("WHPX nicht verfügbar: {err}");
+            return;
+        }
+    };
+    cpu.set_auto_handle(false);
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+
+    let mut machine = Machine::new(cpu, bus);
+    let events = match machine.run_traced(200_000) {
+        Ok(events) => events,
+        Err(err) => {
+            eprintln!("Lauf fehlgeschlagen: {err}");
+            return;
+        }
+    };
+    for e in &events {
+        println!("{}", bruh_cpu::trace::TraceEvent::to_json_line(e));
+    }
+    println!("debug-port writes: {:?}", debug.borrow().writes);
+    println!("present writes: {}", present.borrow().writes.len());
+    println!("debugcon bytes: {:?}", debugcon.borrow().bytes);
+    println!("rip=0x{:x}", machine.cpu.instruction_pointer().0);
+
+    if name == "framebuffer" {
+        use bruh_gpu::framebuffer::Framebuffer;
+        let bytes = machine
+            .cpu
+            .read_guest(0x4000, 32 * 32 * 4)
+            .expect("Framebuffer lesbar");
+        let fb = Framebuffer::from_rgba(32, 32, bytes).expect("gültige RGBA-Länge");
+        let path = std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_framebuffer.ppm");
+        fb.write_ppm(&path).expect("PPM schreiben");
+        println!("Framebuffer geschrieben: {}", path.display());
+    }
+}
+
+#[cfg(not(windows))]
+fn run_guest(_name: &str) {
+    println!("Machine-Run nur unter Windows verfügbar.");
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
 
@@ -174,6 +303,14 @@ fn main() {
         }
         Some("smoke") => run_smoke(),
         Some("trace") => run_trace(),
+        Some("machine-smoke") => run_machine_smoke(),
+        Some("run") => match args.get(1) {
+            Some(name) => run_guest(name),
+            None => {
+                eprintln!("Fehlender Gastname. Beispiel: bruh run debugcall");
+                usage();
+            }
+        },
         Some("version") => println!("Bruh {VERSION}"),
         Some(other) => {
             eprintln!("Unbekannter Befehl: {other}");
