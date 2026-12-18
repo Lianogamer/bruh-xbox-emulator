@@ -88,6 +88,7 @@ pub(super) enum GuestMode {
     Flat32Framebuffer,
     Flat32FramebufferPadded,
     Flat32FramebufferBadPitch,
+    Flat32FramebufferReadback,
 }
 
 impl GuestMode {
@@ -103,6 +104,7 @@ impl GuestMode {
             Self::Flat32Framebuffer => build_framebuffer_payload(),
             Self::Flat32FramebufferPadded => build_framebuffer_payload_with_pitch(256, 256),
             Self::Flat32FramebufferBadPitch => build_framebuffer_payload_with_pitch(128, 64),
+            Self::Flat32FramebufferReadback => build_framebuffer_readback_payload(),
         }
     }
 
@@ -126,6 +128,27 @@ fn emit_mov_m32_imm32(code: &mut Vec<u8>, addr: u32, value: u32) {
 /// ("BRUH"-Balken) und dann MMIO-Present auslöst.
 fn build_framebuffer_payload() -> Vec<u8> {
     build_framebuffer_payload_with_pitch(128, 128)
+}
+
+fn build_framebuffer_readback_payload() -> Vec<u8> {
+    let mut code = Vec::new();
+    // Programmier Scanout + Present
+    emit_mov_m32_imm32(&mut code, 0x0001_0004, 0x0000_4000); // FB_GPA_LO
+    emit_mov_m32_imm32(&mut code, 0x0001_000C, 32);          // WIDTH
+    emit_mov_m32_imm32(&mut code, 0x0001_0010, 16);          // HEIGHT
+    emit_mov_m32_imm32(&mut code, 0x0001_0014, 128);         // PITCH
+    emit_mov_m32_imm32(&mut code, 0x0001_0000, 1);           // CONTROL = present
+    // Read back present_count (control reg) -> AL, emit to debugcon
+    code.extend_from_slice(&[0xA1, 0x00, 0x00, 0x01, 0x00]); // mov eax, [0x00010000]
+    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
+    // Read back pitch -> AL, emit to debugcon
+    code.extend_from_slice(&[0xA1, 0x14, 0x00, 0x01, 0x00]); // mov eax, [0x00010014]
+    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
+    // Read back width -> AL, emit to debugcon
+    code.extend_from_slice(&[0xA1, 0x0C, 0x00, 0x01, 0x00]); // mov eax, [0x0001000C]
+    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
+    code.push(0xF4); // hlt
+    code
 }
 
 fn build_framebuffer_payload_with_pitch(draw_pitch: u32, declared_pitch: u32) -> Vec<u8> {
@@ -296,5 +319,17 @@ mod tests {
         // Pitch-Register write: mov dword [0x00010014], 64
         let needle = [0xC7, 0x05, 0x14, 0x00, 0x01, 0x00, 0x40, 0x00, 0x00, 0x00];
         assert!(payload.windows(needle.len()).any(|w| w == needle));
+    }
+
+    #[test]
+    fn framebuffer_readback_payload_enthaelt_mmio_reads() {
+        let payload = build_framebuffer_readback_payload();
+        // mov eax, [0x00010000]
+        let read_ctrl = [0xA1, 0x00, 0x00, 0x01, 0x00];
+        // mov eax, [0x00010014]
+        let read_pitch = [0xA1, 0x14, 0x00, 0x01, 0x00];
+        assert!(payload.windows(read_ctrl.len()).any(|w| w == read_ctrl));
+        assert!(payload.windows(read_pitch.len()).any(|w| w == read_pitch));
+        assert_eq!(*payload.last().unwrap(), 0xF4);
     }
 }

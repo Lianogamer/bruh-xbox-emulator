@@ -24,37 +24,44 @@ impl<B: Backend> Machine<B> {
     /// Phase-2-Integrationsschicht für Geräte-Side-Effects/Protokolle.
     pub fn step(&mut self) -> Result<ExitReason> {
         let reason = self.cpu.step()?;
-        match reason {
+        let reason = match reason {
             ExitReason::Mmio { addr, write, value, size, instruction_len } => {
                 let gpa = GuestPhys::new(addr);
+                let mut observed = value;
                 if write {
                     let _ = self.bus.mmio_write(gpa, size, value);
-                } else if let BusResult::Handled(v) = self.bus.mmio_read(gpa, size)?
-                    && !self.cpu.handles_exits()
-                {
-                    self.cpu.inject_mmio_read(v, size, &[])?;
+                } else if let BusResult::Handled(v) = self.bus.mmio_read(gpa, size)? {
+                    observed = v;
+                    if !self.cpu.handles_exits() {
+                        self.cpu.inject_mmio_read(v, size, &[])?;
+                    }
                 }
                 if !self.cpu.handles_exits() {
                     self.cpu.advance_rip(instruction_len as u64)?;
                 }
+                ExitReason::Mmio { addr, write, value: observed, size, instruction_len }
             }
             ExitReason::IoPort { port, write, size, value, instruction_len } => {
+                let mut observed = value;
                 if write {
                     let _ = self.bus.io_write(port, size, value);
-                } else if let BusResult::Handled(v) = self.bus.io_read(port, size)?
-                    && !self.cpu.handles_exits()
-                {
-                    self.cpu.inject_io_read(v as u32, size)?;
+                } else if let BusResult::Handled(v) = self.bus.io_read(port, size)? {
+                    observed = v as u32;
+                    if !self.cpu.handles_exits() {
+                        self.cpu.inject_io_read(v as u32, size)?;
+                    }
                 }
                 if !self.cpu.handles_exits() {
                     self.cpu.advance_rip(instruction_len as u64)?;
                 }
+                ExitReason::IoPort { port, write, size, value: observed, instruction_len }
             }
             ExitReason::Hypercall { instruction_len, .. } if !self.cpu.handles_exits() => {
                 self.cpu.advance_rip(instruction_len as u64)?;
+                reason
             }
-            _ => {}
-        }
+            _ => reason,
+        };
         Ok(reason)
     }
 
@@ -174,8 +181,46 @@ mod tests {
         bus.add_io(Box::new(ReadPort));
         let mut machine = Machine::new(ReadBackend { step: 0, injected: None, rip: 0x100 }, bus);
         let reason = machine.step().unwrap();
-        assert_eq!(reason, ExitReason::IoPort { port: 0x60, write: false, size: 1, value: 0, instruction_len: 2 });
+        // Trace/Reason spiegelt den tatsächlich injizierten Read-Wert.
+        assert_eq!(reason, ExitReason::IoPort { port: 0x60, write: false, size: 1, value: 0x5a, instruction_len: 2 });
         assert_eq!(machine.cpu.injected, Some((0x5a, 1)));
         assert_eq!(machine.cpu.rip, 0x102);
+    }
+
+    #[test]
+    fn machine_injiziert_mmio_read() {
+        use bruh_core::bus::MmioDevice;
+        struct MmioReadDev;
+        impl MmioDevice for MmioReadDev {
+            fn name(&self) -> &'static str { "mmio-read" }
+            fn mmio_read(&mut self, addr: GuestPhys, _size: u8) -> Result<BusResult> {
+                if addr.0 == 0x10000 { return Ok(BusResult::Handled(0x1122_3344)); }
+                Ok(BusResult::Unhandled)
+            }
+        }
+        struct MmioReadBackend { step: u8, injected: Option<(u64, u8)>, rip: u64 }
+        impl Backend for MmioReadBackend {
+            fn name(&self) -> &'static str { "mmio-read-test" }
+            fn instruction_pointer(&self) -> GuestPhys { GuestPhys::new(self.rip) }
+            fn handles_exits(&self) -> bool { false }
+            fn inject_mmio_read(&mut self, value: u64, size: u8, _bytes: &[u8]) -> Result<()> { self.injected = Some((value, size)); Ok(()) }
+            fn advance_rip(&mut self, len: u64) -> Result<()> { self.rip += len; Ok(()) }
+            fn step(&mut self) -> Result<ExitReason> {
+                self.step += 1;
+                if self.step == 1 {
+                    return Ok(ExitReason::Mmio { addr: 0x10000, write: false, value: 0, size: 4, instruction_len: 5 });
+                }
+                Ok(ExitReason::Halted)
+            }
+            fn run(&mut self, _budget: u64) -> Result<ExitReason> { self.step() }
+        }
+
+        let mut bus = Bus::new();
+        bus.add_mmio(Box::new(MmioReadDev));
+        let mut machine = Machine::new(MmioReadBackend { step: 0, injected: None, rip: 0x200 }, bus);
+        let reason = machine.step().unwrap();
+        assert_eq!(reason, ExitReason::Mmio { addr: 0x10000, write: false, value: 0x1122_3344, size: 4, instruction_len: 5 });
+        assert_eq!(machine.cpu.injected, Some((0x1122_3344, 4)));
+        assert_eq!(machine.cpu.rip, 0x205);
     }
 }
