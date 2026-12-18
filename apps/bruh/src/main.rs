@@ -256,10 +256,14 @@ fn run_guest(name: &str) {
             .cpu
             .read_guest(p.scanout_gpa, scanout.byte_len())
             .expect("Framebuffer lesbar");
-        let fb = Framebuffer::from_rgba(p.scanout_width, p.scanout_height, bytes).expect("gültige RGBA-Länge");
-        let path = std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_framebuffer.ppm");
-        fb.write_ppm(&path).expect("PPM schreiben");
-        println!("Framebuffer geschrieben: {} ({}x{} pitch={} @ 0x{:x})", path.display(), p.scanout_width, p.scanout_height, scanout.pitch_bytes, p.scanout_gpa);
+        match Framebuffer::from_scanout(scanout, bytes) {
+            Ok(fb) => {
+                let path = std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_framebuffer.ppm");
+                fb.write_ppm(&path).expect("PPM schreiben");
+                println!("Framebuffer geschrieben: {} ({}x{} pitch={} @ 0x{:x})", path.display(), p.scanout_width, p.scanout_height, scanout.pitch_bytes, p.scanout_gpa);
+            }
+            Err(err) => eprintln!("Scanout ungültig: {err}"),
+        }
     }
 }
 

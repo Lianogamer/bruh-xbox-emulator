@@ -42,6 +42,27 @@ impl Framebuffer {
         })
     }
 
+    pub fn from_scanout(scanout: crate::Scanout, bytes: Vec<u8>) -> io::Result<Self> {
+        if scanout.width == 0 || scanout.height == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Scanout-Größe ist 0"));
+        }
+        let tight_pitch = scanout.width.checked_mul(4).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Pitch-Overflow"))?;
+        if scanout.pitch_bytes != tight_pitch {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("nur tightly-packed RGBA8 unterstützt (pitch={}, erwartet {})", scanout.pitch_bytes, tight_pitch),
+            ));
+        }
+        let expected = scanout.byte_len();
+        if bytes.len() != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Scanout-Puffer hat {} Bytes, erwartet {expected}", bytes.len()),
+            ));
+        }
+        Self::from_rgba(scanout.width, scanout.height, bytes)
+    }
+
     pub fn put_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
         if x >= self.width || y >= self.height {
             return;
@@ -148,5 +169,16 @@ mod tests {
         let off = (((y0 + 1) * 64 + (start_x + 1)) as usize) * 4;
         assert!(fb.pixels[off] > 200); // rot
         assert!(fb.pixels[off + 1] < 120);
+    }
+
+    #[test]
+    fn from_scanout_validiert_pitch_und_groesse() {
+        use crate::Scanout;
+        use bruh_core::GuestPhys;
+        let scanout = Scanout::rgba8(GuestPhys::new(0x4000), 2, 2);
+        assert!(Framebuffer::from_scanout(scanout, vec![0; 16]).is_ok());
+        assert!(Framebuffer::from_scanout(scanout, vec![0; 15]).is_err());
+        let bad_pitch = Scanout { pitch_bytes: 12, ..scanout };
+        assert!(Framebuffer::from_scanout(bad_pitch, vec![0; 16]).is_err());
     }
 }
