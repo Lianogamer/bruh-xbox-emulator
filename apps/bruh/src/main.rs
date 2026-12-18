@@ -290,11 +290,16 @@ fn run_guest(_name: &str) {
 
 #[cfg(windows)]
 fn run_gdb(guest: &str, addr: &str) {
+    use std::cell::RefCell;
     use std::net::TcpListener;
+    use std::rc::Rc;
 
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
     use bruh_cpu::{
-        whpx::{WhpxBackend, WhpxGuestMode},
         gdbstub,
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode},
+        Backend,
     };
 
     let mode = match guest {
@@ -302,6 +307,9 @@ fn run_gdb(guest: &str, addr: &str) {
         "debugcall-abi" => WhpxGuestMode::Flat32DebugCallAbi,
         "debugcall-arg" => WhpxGuestMode::Flat32DebugCallArg,
         "framebuffer" => WhpxGuestMode::Flat32Framebuffer,
+        "framebuffer-padded" => WhpxGuestMode::Flat32FramebufferPadded,
+        "framebuffer-bad-pitch" => WhpxGuestMode::Flat32FramebufferBadPitch,
+        "framebuffer-readback" => WhpxGuestMode::Flat32FramebufferReadback,
         "mmio" => WhpxGuestMode::Flat32Mmio,
         "io" => WhpxGuestMode::Flat32Io,
         "long64-mmio" => WhpxGuestMode::Long64Mmio,
@@ -318,6 +326,16 @@ fn run_gdb(guest: &str, addr: &str) {
             return;
         }
     };
+    cpu.set_auto_handle(false);
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+    let mut machine = Machine::new(cpu, bus);
 
     let listener = match TcpListener::bind(addr) {
         Ok(l) => l,
@@ -335,11 +353,21 @@ fn run_gdb(guest: &str, addr: &str) {
         }
     };
     println!("GDB verbunden: {peer}");
-    if let Err(err) = gdbstub::serve(&mut cpu, stream) {
+    if let Err(err) = gdbstub::serve(&mut machine, stream) {
         eprintln!("GDB-Stub Fehler: {err}");
     }
-}
 
+    println!("debug-port writes: {:?}", debug.borrow().writes);
+    println!("present writes: {}", present.borrow().writes.len());
+    for ev in &present.borrow().events {
+        println!(
+            "present-event: count={} gpa=0x{:x} {}x{} pitch={}",
+            ev.present_count, ev.scanout_gpa, ev.width, ev.height, ev.pitch_bytes
+        );
+    }
+    println!("debugcon bytes: {:?}", debugcon.borrow().bytes);
+    println!("rip=0x{:x}", machine.instruction_pointer().0);
+}
 #[cfg(not(windows))]
 fn run_gdb(_guest: &str, _addr: &str) {
     println!("GDB-Stub nur unter Windows verfügbar.");

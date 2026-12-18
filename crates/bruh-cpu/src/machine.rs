@@ -96,6 +96,46 @@ impl<B: Backend> Machine<B> {
         matches!(result, BusResult::Handled(_))
     }
 }
+impl<B: Backend> Backend for Machine<B> {
+    fn name(&self) -> &'static str { "machine" }
+
+    fn instruction_pointer(&self) -> GuestPhys { self.cpu.instruction_pointer() }
+
+    fn step(&mut self) -> Result<ExitReason> {
+        Machine::step(self)
+    }
+
+    fn run(&mut self, budget: u64) -> Result<ExitReason> {
+        for _ in 0..budget {
+            match Machine::step(self)? {
+                ExitReason::Halted => return Ok(ExitReason::Halted),
+                ExitReason::BudgetExhausted => return Ok(ExitReason::BudgetExhausted),
+                ExitReason::Unknown(v) => return Ok(ExitReason::Unknown(v)),
+                _ => {}
+            }
+        }
+        Ok(ExitReason::BudgetExhausted)
+    }
+
+    fn read_guest(&self, gpa: u64, len: usize) -> Result<Vec<u8>> {
+        self.cpu.read_guest(gpa, len)
+    }
+
+    fn write_guest(&mut self, gpa: u64, bytes: &[u8]) -> Result<()> {
+        self.cpu.write_guest(gpa, bytes)
+    }
+
+    fn read_reg_u64(&self, reg: u32) -> Result<u64> { self.cpu.read_reg_u64(reg) }
+    fn write_reg_u64(&mut self, reg: u32, value: u64) -> Result<()> { self.cpu.write_reg_u64(reg, value) }
+    fn snapshot(&self) -> Result<crate::CpuSnapshot> { self.cpu.snapshot() }
+
+    fn advance_rip(&mut self, len: u64) -> Result<()> { self.cpu.advance_rip(len) }
+    fn handles_exits(&self) -> bool { self.cpu.handles_exits() }
+    fn inject_io_read(&mut self, value: u32, size: u8) -> Result<()> { self.cpu.inject_io_read(value, size) }
+    fn inject_mmio_read(&mut self, value: u64, size: u8, instruction_bytes: &[u8]) -> Result<()> {
+        self.cpu.inject_mmio_read(value, size, instruction_bytes)
+    }
+}
 
 #[cfg(test)]
 mod tests {

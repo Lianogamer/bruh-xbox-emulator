@@ -108,7 +108,9 @@ löst einen kontrollierten Hypercall aus; Trace reproduzierbar.
 - `bruh-cpu::machine`: `Machine<B>` steppt Backend, dispatcht MMIO/IO-Exits an Bus, injiziert Read-Ergebnisse (IO/MMIO) und avanciert RIP bei Raw-Mode.
 - WHPX-Backend Raw-Mode: `set_auto_handle(false)`; Exit liefert `instruction_len`/Werte; MMIO-Read/Store-Decode (minimal, generalisiert) für Dispatch.
 - Debugcall-ABI (POC): `OUT 0xFD,AL` Call-ID, `IN 0xFD` Result, `OUT/IN 0xFC` arg0, `OUT 0xE9` DebugCon; Calls `Nop/Ping/GetApiVersion/EchoArg`.
-- GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`, `p`, `Z0/z0` Breakpoint-Liste; CLI `bruh gdb <guest> [addr]`.
+- GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`, `p`, `Z0/z0` Breakpoint-Liste; CLI `bruh gdb <guest> [addr]`. `gdb` läuft jetzt über `Machine+Bus` (Devices aktiv beim Debuggen).
+- `Machine<B>` implementiert `Backend` (Delegation + Bus-Dispatch) → gleiche Laufbahn für `run`/`gdb`/Smokes.
+- MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`.
 
 ### Phase 3 — Erste Grafik (3–6 Monate)
@@ -206,7 +208,7 @@ Golden-Frame-Vergleich im CI.
 ## 8. Nächste Schritte (konkret)
 
 ### Sofort (Phase 2 fortsetzen)
-1. **Machine/Bus als Standardlaufbahn:** `bruh run/gdb` und Smokes auf gemeinsamen Machine-Pfad bringen (Backend-auto_handle vs. Raw-Dispatch klar trennen; Devices im Raw-Pfad vollständig).
+1. **Machine/Bus als Standardlaufbahn:** `run`/`gdb`/Smokes laufen über `Machine+Bus` (raw/auto_handle getrennt). Weiter: Step/Continue-Semantik im GDB-Pfad bei Devices sauber beobachten, Breakpoints auch im Raw-Dispatch-Pfad.
 2. **MMIO/Instruktions-Decode robuster:** mehr Opcodes (u. a. `0x89/0x8A/0x8B` Schreib/Lesepfade, SIB, REX.RBX, `0xC7` mit REX.W/16-bit), Fehler sauber melden, Tests pro Opcode-Form.
 3. **Debugcall-ABI v0.2:** Register-Args (RBX/RCX/RDX) zusätzlich zum Port-Arg, strukturierte Return-Codes, Dokument als `docs/abi.md`.
 4. **GDB-Stub ausbauen:** `P` (Reg-Write), vollständigeres x86_64-Register-Mapping (WHPX-IDs), Breakpoint-Semantik bei stehendem RIP, Interrupt/Ctrl-C, optional Step/Continue über `Machine+Bus`.
