@@ -17,6 +17,7 @@ fn usage() {
     eprintln!("  bruh machine-smoke       Machine+Bus raw-dispatch smoke (WHPX)");
     eprintln!("  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|mmio|io|long64-mmio)");
     eprintln!("  bruh gdb <guest> [addr]  GDB-RSP-Stub über TCP (Default 127.0.0.1:1234)");
+    eprintln!("  bruh gpu-demo [out.ppm]  Testpattern rendern (Software-GPU/Framebuffer)");
     eprintln!("  bruh version             Version anzeigen");
 }
 
@@ -381,6 +382,14 @@ fn main() {
                 usage();
             }
         },
+        Some("gpu-demo") => {
+            let out = args.get(1).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()).join("bruh_gpu_demo.ppm"));
+            let fb = bruh_gpu::framebuffer::Framebuffer::test_pattern_bruh(256, 144);
+            match fb.write_ppm(&out) {
+                Ok(()) => println!("GPU-Demo geschrieben: {} ({}x{})", out.display(), fb.width, fb.height),
+                Err(err) => eprintln!("Fehler beim Schreiben: {err}"),
+            }
+        }
         Some("version") => println!("Bruh {VERSION}"),
         Some(other) => {
             eprintln!("Unbekannter Befehl: {other}");

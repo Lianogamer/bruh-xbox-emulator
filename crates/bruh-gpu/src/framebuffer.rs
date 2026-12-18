@@ -60,6 +60,43 @@ impl Framebuffer {
         }
     }
 
+    pub fn clear(&mut self, rgba: [u8; 4]) {
+        for px in self.pixels.as_chunks_mut::<4>().0 {
+            px.copy_from_slice(&rgba);
+        }
+    }
+
+    /// Erzeugt ein einfaches, deterministisches Testbild (Farbverlauf + BRUH-Balken).
+    pub fn test_pattern_bruh(width: u32, height: u32) -> Self {
+        let mut fb = Self::new(width, height, [0x10, 0x10, 0x18, 0xff]);
+        for y in 0..height {
+            for x in 0..width {
+                let r = ((x * 255) / width.max(1)) as u8;
+                let g = ((y * 255) / height.max(1)) as u8;
+                let b = 255u8.saturating_sub(((x + y) * 255 / (width + height).max(1)) as u8);
+                fb.put_pixel(x, y, [r, g, b, 0xff]);
+            }
+        }
+
+        // "BRUH"-Balken (simple blocky logo) in der Mitte.
+        let bar_h = (height / 5).max(2);
+        let y0 = height.saturating_sub(bar_h * 2);
+        let colors = [
+            [0xff, 0x4d, 0x4d, 0xff], // B
+            [0x4d, 0xff, 0x88, 0xff], // R
+            [0x4d, 0xa6, 0xff, 0xff], // U
+            [0xff, 0xd2, 0x4d, 0xff], // H
+        ];
+        let total_w = width.saturating_sub(width / 6);
+        let start_x = (width - total_w) / 2;
+        let block_w = total_w / 4;
+        for (i, color) in colors.iter().enumerate() {
+            let x = start_x + (i as u32) * block_w;
+            fb.fill_rect(x, y0, block_w.saturating_sub(2), bar_h, *color);
+        }
+        fb
+    }
+
     /// Schreibt ein PPM (P6) – einfach, ohne externe Abhängigkeiten.
     pub fn write_ppm(&self, path: impl AsRef<Path>) -> io::Result<()> {
         let mut out = Vec::with_capacity(32 + (self.width as usize * self.height as usize * 3));
@@ -95,5 +132,21 @@ mod tests {
     fn from_rgba_prueft_laenge() {
         assert!(Framebuffer::from_rgba(2, 2, vec![0; 16]).is_ok());
         assert!(Framebuffer::from_rgba(2, 2, vec![0; 15]).is_err());
+    }
+
+    #[test]
+    fn test_pattern_bruh_hat_erwartete_groesse_und_balken() {
+        let fb = Framebuffer::test_pattern_bruh(64, 64);
+        assert_eq!(fb.pixels.len(), 64 * 64 * 4);
+        // oberer linker Pixel ist Gradient-Anfang, nicht Hintergrund.
+        assert_eq!(fb.pixels[3], 0xff);
+        // Balkenbereich liegt unten: Pixel im ersten Block sollte rot-lastig sein.
+        let bar_h = (64 / 5).max(2);
+        let y0 = 64 - bar_h * 2;
+        let total_w = 64 - (64 / 6);
+        let start_x = (64 - total_w) / 2;
+        let off = (((y0 + 1) * 64 + (start_x + 1)) as usize) * 4;
+        assert!(fb.pixels[off] > 200); // rot
+        assert!(fb.pixels[off + 1] < 120);
     }
 }

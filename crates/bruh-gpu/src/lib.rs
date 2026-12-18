@@ -59,6 +59,30 @@ pub fn decode_packet(_header: u32, _payload: &[u32]) -> Result<RenderOp> {
     Err(Error::Unsupported("PM4-Dekodierung kommt in Phase 3"))
 }
 
+/// Beschreibung eines linearen RGBA8-Scanout-Buffers im Gast-RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scanout {
+    pub gpa: GuestPhys,
+    pub width: u32,
+    pub height: u32,
+    pub pitch_bytes: u32,
+}
+
+impl Scanout {
+    pub const fn rgba8(gpa: GuestPhys, width: u32, height: u32) -> Self {
+        Self {
+            gpa,
+            width,
+            height,
+            pitch_bytes: width * 4,
+        }
+    }
+
+    pub const fn byte_len(&self) -> usize {
+        (self.pitch_bytes as usize) * (self.height as usize)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +109,12 @@ mod tests {
             decode_packet(0, &[]),
             Err(Error::Unsupported("PM4-Dekodierung kommt in Phase 3"))
         );
+    }
+
+    #[test]
+    fn scanout_rgba8_berechnet_pitch_und_laenge() {
+        let s = Scanout::rgba8(GuestPhys::new(0x4000), 32, 32);
+        assert_eq!(s.pitch_bytes, 128);
+        assert_eq!(s.byte_len(), 4096);
     }
 }
