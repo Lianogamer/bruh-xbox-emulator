@@ -49,6 +49,10 @@ pub enum SyscallOp {
     SuspendThread = 34,
     ResumeThread = 35,
     CallImportStub = 36,
+    SleepTicks = 37,
+    PumpTicks = 38,
+    GetThreadWaitTicks = 39,
+    WriteFile = 40,
 }
 
 impl SyscallOp {
@@ -91,6 +95,10 @@ impl SyscallOp {
             34 => Self::SuspendThread,
             35 => Self::ResumeThread,
             36 => Self::CallImportStub,
+            37 => Self::SleepTicks,
+            38 => Self::PumpTicks,
+            39 => Self::GetThreadWaitTicks,
+            40 => Self::WriteFile,
             _ => return None,
         })
     }
@@ -135,6 +143,10 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::SuspendThread => Syscall::SuspendThread,
         SyscallOp::ResumeThread => Syscall::ResumeThread,
         SyscallOp::CallImportStub => Syscall::CallImportStub,
+        SyscallOp::SleepTicks => Syscall::SleepTicks,
+        SyscallOp::PumpTicks => Syscall::PumpTicks,
+        SyscallOp::GetThreadWaitTicks => Syscall::GetThreadWaitTicks,
+        SyscallOp::WriteFile => Syscall::WriteFile,
     }
 }
 

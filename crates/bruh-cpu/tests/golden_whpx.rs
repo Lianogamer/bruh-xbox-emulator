@@ -1221,3 +1221,155 @@ fn golden_xex2_plain_pe_vfs_xam_combo_end_to_end() {
         vec![0, 0x48, 0, 1, 0, 0, b'h', 0, b'e', 0, 0, 3, 0]
     );
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_plain_pe_reloc_sched_vfs_xam_combo_end_to_end() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::syscall::MountFileInfo;
+    use bruh_hv::{GuestVirt, KernelState, MountInfo, SyscallDevice, VfsMountObject};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let tmp_dir = std::env::temp_dir().join("bruh_xex2_combo2_demo");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp = tmp_dir.join("hello.txt");
+    std::fs::write(&tmp, b"hello").unwrap();
+
+    let payload = WhpxGuestMode::Flat32RelocSchedVfsXamDemo.payload_bytes();
+
+    // Build PE32 with one HIGHLOW reloc so we can prove reloc application.
+    let image_base: u32 = 0x0040_0000;
+    let mut pe = vec![0u8; 0x600];
+    pe[0..4].copy_from_slice(b"PE\0\0");
+    pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+    pe[6..8].copy_from_slice(&2u16.to_le_bytes());
+    pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+    pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+    let opt = 24;
+    pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+    pe[opt + 16..opt + 20].copy_from_slice(&0x1000u32.to_le_bytes()); // entry RVA
+    pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+    pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[opt + 56..opt + 60].copy_from_slice(&0x3000u32.to_le_bytes());
+    pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes());
+    let dd5 = opt + 96 + 5 * 8;
+    pe[dd5..dd5 + 4].copy_from_slice(&0x2000u32.to_le_bytes()); // reloc rva
+    pe[dd5 + 4..dd5 + 8].copy_from_slice(&0x0Cu32.to_le_bytes()); // reloc size
+    let sh = opt + 224;
+    pe[sh..sh + 8].copy_from_slice(b".text\0\0\0");
+    pe[sh + 8..sh + 12].copy_from_slice(&0x1200u32.to_le_bytes());
+    pe[sh + 12..sh + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes());
+    let sh2 = sh + 40;
+    pe[sh2..sh2 + 8].copy_from_slice(b".reloc\0\0");
+    pe[sh2 + 8..sh2 + 12].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh2 + 12..sh2 + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[sh2 + 16..sh2 + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh2 + 20..sh2 + 24].copy_from_slice(&0x400u32.to_le_bytes());
+    // .text payload + a reloc-target DWORD at RVA 0x1004
+    let text_off = 0x200usize;
+    pe[text_off..text_off + payload.len()].copy_from_slice(&payload);
+    pe[text_off + 4..text_off + 8].copy_from_slice(&(image_base + 0x1000).to_le_bytes());
+    // .reloc block: page RVA 0x1000, one HIGHLOW entry for offset 0x004
+    let reloc_off = 0x400usize;
+    pe[reloc_off..reloc_off + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[reloc_off + 4..reloc_off + 8].copy_from_slice(&0x0Cu32.to_le_bytes());
+    let entry: u16 = (3u16 << 12) | 0x004;
+    pe[reloc_off + 8..reloc_off + 10].copy_from_slice(&entry.to_le_bytes());
+    pe[reloc_off + 10..reloc_off + 12].copy_from_slice(&0u16.to_le_bytes());
+
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; pe_off as usize + pe.len()];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+    xex[0x14..0x18].copy_from_slice(&2u32.to_be_bytes());
+    let k1 = (0x0101u32 << 8) | 0x01;
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    let k2 = (0x0102u32 << 8) | 0x01;
+    xex[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+    xex[0x24..0x28].copy_from_slice(&image_base.to_be_bytes());
+    xex[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+    xex[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+    xex[pe_off as usize..].copy_from_slice(&pe);
+
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry_rip) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+    let (image, reloc_count) = bruh_loader::relocate_xex2_poc_image(&img, load_addr).unwrap();
+    assert_eq!(reloc_count, 1);
+    // patched pointer should point to load_addr+0x1000
+    let patched = u32::from_le_bytes(image[0x1004..0x1008].try_into().unwrap());
+    assert_eq!(patched, (load_addr as u32).wrapping_add(0x1000));
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry_rip).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    k.boot_info.image_base = load_addr;
+    k.boot_info.image_size = image.len() as u64;
+    k.boot_info.entry = entry_rip;
+    let mi = MountInfo {
+        kind: "host-dir".into(),
+        source: tmp_dir.to_string_lossy().into_owned(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    };
+    k.mounts.push(mi.clone());
+    let mh = k
+        .objects
+        .insert(bruh_hv::KernelObject::VfsMount(VfsMountObject {
+            kind: mi.kind,
+            source: mi.source,
+            target: mi.target,
+            read_only: mi.read_only,
+            requires_key: mi.requires_key,
+        }));
+    k.mount_handles.push(mh);
+    k.mount_files.push(vec![MountFileInfo {
+        name: "hello.txt".into(),
+        host_path: tmp.to_string_lossy().into_owned(),
+        size: 5,
+    }]);
+
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(80_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // xam status+title_low, create_thread status, set_current status,
+    // sleep status, wait_ticks status+1, pump status+1, wait_ticks status+0,
+    // openfile status, read status+'h', close status
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 0x48, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, b'h', 0]
+    );
+
+    let trace = &syscall.borrow().trace;
+    assert!(
+        trace
+            .iter()
+            .any(|e| e.op == bruh_hv::SyscallOp::SleepTicks as u32)
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|e| e.op == bruh_hv::SyscallOp::PumpTicks as u32)
+    );
+    // thread id should be non-zero after SetCurrentThread
+    assert!(trace.iter().any(|e| e.thread != 0));
+}

@@ -85,6 +85,14 @@ pub enum Syscall {
     ResumeThread,
     /// (import_index) -> stub result (0) wenn bekannt/registriert, sonst Unsupported
     CallImportStub,
+    /// (ticks) -> setzt Wait-Ticks auf current thread (Metadaten, kein echtes Timing)
+    SleepTicks,
+    /// (n) -> dekrementiert Wait-Ticks aller Threads, weckt faellige (Metadaten)
+    PumpTicks,
+    /// (handle) -> wait_ticks_remaining
+    GetThreadWaitTicks,
+    /// (file_handle, offset, byte) -> 0 (write; POC: read-only mount lehnt ab)
+    WriteFile,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -281,6 +289,7 @@ impl KernelState {
                     suspended: false,
                     exited: None,
                     running: false,
+                    wait_ticks_remaining: 0,
                 }));
                 Ok(SyscallResult::ok(h.0 as u64))
             }
@@ -791,6 +800,69 @@ impl KernelState {
                 } else {
                     Err(Error::Unsupported("unknown import stub"))
                 }
+            }
+            Syscall::SleepTicks => {
+                let ticks = *args.first().unwrap_or(&0) as u32;
+                let h = self.current_thread.ok_or(Error::InvalidHandle)?;
+                let t = self.objects.get_mut(h)?.as_thread_mut()?;
+                if t.exited.is_some() {
+                    return Err(Error::InvalidHandle);
+                }
+                t.wait_ticks_remaining = ticks;
+                if ticks > 0 {
+                    t.suspended = true;
+                    t.running = false;
+                    self.current_thread = None;
+                    self.ready_queue.retain(|x| *x != h);
+                }
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::PumpTicks => {
+                let n = (*args.first().unwrap_or(&1) as u32).max(1);
+                let mut woken: u32 = 0;
+                let handles: Vec<Handle> = self.objects.handles();
+                for h in handles {
+                    let should_enqueue = {
+                        let Some(obj) = self.objects.get_mut(h).ok() else {
+                            continue;
+                        };
+                        let Ok(th) = obj.as_thread_mut() else {
+                            continue;
+                        };
+                        if th.wait_ticks_remaining == 0 || th.exited.is_some() {
+                            false
+                        } else {
+                            th.wait_ticks_remaining = th.wait_ticks_remaining.saturating_sub(n);
+                            if th.wait_ticks_remaining == 0 {
+                                th.suspended = false;
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    };
+                    if should_enqueue
+                        && self.current_thread != Some(h)
+                        && !self.ready_queue.contains(&h)
+                    {
+                        self.ready_queue.push_back(h);
+                        woken += 1;
+                    }
+                }
+                Ok(SyscallResult::ok(woken as u64))
+            }
+            Syscall::GetThreadWaitTicks => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                let t = self.objects.get(h)?.as_thread()?;
+                Ok(SyscallResult::ok(t.wait_ticks_remaining as u64))
+            }
+            Syscall::WriteFile => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                let f = self.objects.get(h)?.as_vfs_file()?;
+                if f.read_only {
+                    return Err(Error::Unsupported("vfs read-only"));
+                }
+                Err(Error::Unsupported("vfs write not implemented"))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1593,4 +1665,90 @@ fn call_import_stub_logs_and_dispatches() {
     assert_eq!(k.import_stub_calls.len(), 2);
     assert_eq!(k.import_stub_calls[0], (0, t as u32));
     assert_eq!(k.import_stub_calls[1], (1, t as u32));
+}
+
+#[test]
+fn sleep_and_pump_ticks_metadata() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t1 = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value as u32;
+    let t2 = k
+        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value as u32;
+    let h1 = Handle(t1);
+    let h2 = Handle(t2);
+    k.dispatch(Syscall::SetCurrentThread, &[t1 as u64]).unwrap();
+    k.dispatch(Syscall::SchedEnqueue, &[t2 as u64]).unwrap();
+
+    // t1 sleeps for 2 ticks -> descheduled
+    k.dispatch(Syscall::SleepTicks, &[2]).unwrap();
+    assert_eq!(k.current_thread, None);
+    let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
+    assert!(th1.suspended);
+    assert_eq!(th1.wait_ticks_remaining, 2);
+
+    // tick once -> still waiting
+    let w = k.dispatch(Syscall::PumpTicks, &[1]).unwrap().value;
+    assert_eq!(w, 0);
+    let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
+    assert_eq!(th1.wait_ticks_remaining, 1);
+    assert!(th1.suspended);
+
+    // tick again -> woken and enqueued
+    let w = k.dispatch(Syscall::PumpTicks, &[1]).unwrap().value;
+    assert_eq!(w, 1);
+    let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
+    assert_eq!(th1.wait_ticks_remaining, 0);
+    assert!(!th1.suspended);
+    assert!(k.ready_queue.contains(&h1));
+
+    // t2 still schedulable
+    let n = k.dispatch(Syscall::SchedNext, &[]).unwrap().value as u32;
+    assert_eq!(n, t2);
+    let _ = h2;
+}
+
+#[test]
+fn read_only_vfs_blocks_write_and_invalid_path() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let tmp_dir = std::env::temp_dir().join("bruh_vfs_ro_test");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let host = tmp_dir.join("a.txt");
+    std::fs::write(&host, b"abc").unwrap();
+    k.mounts.push(MountInfo {
+        kind: "host-dir".into(),
+        source: tmp_dir.to_string_lossy().into_owned(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    });
+    let mh = k.objects.insert(crate::object::KernelObject::VfsMount(
+        crate::object::VfsMountObject {
+            kind: "host-dir".into(),
+            source: tmp_dir.to_string_lossy().into_owned(),
+            target: "/host".into(),
+            read_only: true,
+            requires_key: false,
+        },
+    ));
+    k.mount_handles.push(mh);
+    k.mount_files.push(vec![MountFileInfo {
+        name: "a.txt".into(),
+        host_path: host.to_string_lossy().into_owned(),
+        size: 3,
+    }]);
+
+    // invalid path/index -> deterministic error
+    let err = k.dispatch(Syscall::OpenMountFile, &[0, 99]).unwrap_err();
+    assert_eq!(err, Error::OutOfBounds { addr: 99, len: 1 });
+
+    // write attempt on read-only file -> deterministic block
+    let fh = k.dispatch(Syscall::OpenMountFile, &[0, 0]).unwrap().value;
+    let err = k
+        .dispatch(Syscall::WriteFile, &[fh, 0, b'X' as u64])
+        .unwrap_err();
+    assert_eq!(err, Error::Unsupported("vfs read-only"));
 }

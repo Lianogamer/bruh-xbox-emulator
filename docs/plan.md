@@ -187,9 +187,9 @@ Golden-Frame-Vergleich im CI.
 **Nächster 5er-Block (Kernel/Loader/Observability POC, in Arbeit):**
 1. **[x] Import-Stub-Dispatch im Kernel:** `CallImportStub` (Op 36) loggt (index,thread) und liefert stub/unknown-Fehler deterministisch; Test.
 2. **[x] Import/Reloc-Report in Inspect/BootPlan:** BootPlan traegt PE-Reloc-Felder + Notes (`pe-reloc`, `import-stubs known/unknown`); `inspect` druckt Reloc/ImportStub-Report.
-3. **[ ] Thread-Wait/Timeout-Metadaten-POC:** Wait/Timeout-Status als Metadaten (kein echtes Timing/Preemption).
-4. **[ ] Read-only-VFS-Blockade-Golden:** Schreibversuch/ungueltiger Pfad wird deterministisch abgelehnt (POC).
-5. **[ ] Kombinierter Golden:** PE-mapped XEX2 + Reloc + VFS + Thread/Sched + XAM (+ Trace).
+3. **[x] Thread-Wait/Timeout-Metadaten-POC:** `SleepTicks`/`PumpTicks`/`GetThreadWaitTicks` (Ops 37-39), `wait_ticks_remaining` Thread-Metadaten, Test; kein echtes Timing/Preemption.
+4. **[x] Read-only-VFS-Blockade:** `WriteFile` (Op 40) lehnt read-only deterministisch ab; Test deckt Schreibversuch + ungueltigen Pfad.
+5. **[x] Kombinierter Golden:** `golden_xex2_plain_pe_reloc_sched_vfs_xam_combo_end_to_end` (PE-mapped XEX2 + Reloc + VFS + Thread/Sched-Wait + XAM + Syscall-Trace).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)

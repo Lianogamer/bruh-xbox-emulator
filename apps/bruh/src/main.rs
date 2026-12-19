@@ -286,6 +286,7 @@ fn run_xex_homebrew_poc() {
                     suspended: false,
                     exited: None,
                     running: true,
+                    wait_ticks_remaining: 0,
                 }));
     }
 
@@ -1264,6 +1265,7 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
                     suspended: false,
                     exited: None,
                     running: true,
+                    wait_ticks_remaining: 0,
                 }));
         let mount_handles = dev.kernel.mount_handles.len();
         println!(

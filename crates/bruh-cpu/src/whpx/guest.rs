@@ -101,6 +101,7 @@ pub(super) enum GuestMode {
     Flat32VfsListDemo,
     Flat32VfsReadDemo,
     Flat32Xex2ComboDemo,
+    Flat32RelocSchedVfsXamDemo,
 }
 
 impl GuestMode {
@@ -130,6 +131,7 @@ impl GuestMode {
             Self::Flat32VfsListDemo => build_vfs_list_demo_payload(),
             Self::Flat32VfsReadDemo => build_vfs_read_demo_payload(),
             Self::Flat32Xex2ComboDemo => build_xex2_combo_demo_payload(),
+            Self::Flat32RelocSchedVfsXamDemo => build_reloc_sched_vfs_xam_demo_payload(),
         }
     }
 
@@ -1029,6 +1031,83 @@ fn build_xex2_combo_demo_payload() -> Vec<u8> {
     a.syscall_read_status_al();
     a.debugcon_emit_al();
     a.syscall_call_status(SYSCALL_OP_MM_QUERY_PROTECT, 0x0030_0000, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // CloseHandle
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_reloc_sched_vfs_xam_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // XAM title id (field 1) -> status, low byte
+    a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // CreateThread(entry=0x1000, stack=0x8000) -> store handle @0x8100
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x1000, 0x8000, 0x8100);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // SetCurrentThread(handle)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_SET_CURRENT_THREAD);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // SleepTicks(1)
+    a.syscall_set_arg0(1);
+    a.syscall_invoke(SYSCALL_OP_SLEEP_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // GetThreadWaitTicks(handle) -> status, ticks
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // PumpTicks(1) -> status, woken
+    a.syscall_set_arg0(1);
+    a.syscall_invoke(SYSCALL_OP_PUMP_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetThreadWaitTicks(handle) -> 0
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // OpenMountFile(0,0) -> store handle @0x8104
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // ReadFile(handle,0,1)
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(1);
+    a.syscall_invoke(SYSCALL_OP_READ_FILE);
     a.syscall_read_status_al();
     a.debugcon_emit_al();
     a.syscall_read_result_eax();

@@ -38,6 +38,8 @@ pub struct ThreadObject {
     pub exited: Option<u32>,
     /// POC: kooperatives Scheduling-Signal (kein echter CPU-Kontextwechsel).
     pub running: bool,
+    /// POC: manuelle Tick-Wartezeit (kein echtes Timing/Preemption).
+    pub wait_ticks_remaining: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +212,20 @@ impl ObjectTable {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    pub fn handles(&self) -> Vec<Handle> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                if s.is_some() {
+                    Some(Handle((i + 1) as u32))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 }
 

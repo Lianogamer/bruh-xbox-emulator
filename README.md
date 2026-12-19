@@ -2,7 +2,7 @@
 
 Codename für einen systemnahen Xbox-One/Series-Emulator in Rust.
 
-> **Status: Phase 0-4 (POC) abgeschlossen; Phase 5 POC + Real-Exit-Block (POC) abgeschlossen; Phase 6-Vorbereitung + nächster Loader/Kernel-POC-Block abgeschlossen.** Noch kein kommerzielles Spiel läuft.
+> **Status: Phase 0-4 (POC) abgeschlossen; Phase 5 POC + Real-Exit-Block (POC) abgeschlossen; Loader/Kernel-POC-Bloecke (inkl. Reloc/Stub-Dispatch/Trace/Wait/VFS-RO/Combo-Golden) abgeschlossen.** Noch kein kommerzielles Spiel läuft.
 > Ziel ist Voll-Emulation (Hypervisor, Kernel, CPU, GPU, Audio, Devices) — kein HLE-Demo.
 > Siehe [`docs/plan.md`](docs/plan.md) und [`docs/research.md`](docs/research.md).
 
