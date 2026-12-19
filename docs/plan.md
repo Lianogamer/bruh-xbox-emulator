@@ -141,7 +141,7 @@ Golden-Frame-Vergleich im CI.
 
 **Phase 4 Rest (in 5 Kleinteile):**
 1. **[x] XEX2-Index haerten (POC):** Bounds/Count-Limits + Security/Optional-Header-Warnungen + synthetische Tests (ohne Keys).
-2. **[ ] XVD-Container-Index (read-only):** Header/Magic/Version/Region-Metadaten sicher parsen, keine Entschluesselung/Keys, synthetische Fixtures.
+2. **[x] XVD/XVC-Container-Index (read-only, POC):** Magic/Raw-Header-Dwords/Dateigroesse/Warnungen sicher geparst; Region-Metadaten als expliziter Stub (benoetigt verifizierte Spec/Keys), keine Entschluesselung.
 3. **[ ] Block-Device/VFS-Basis:** read-only Block-Device-Trait + Host-File-Backend + Bounds-Checks/Tests.
 4. **[ ] XEX2-Bootplan/Imports-Grenze:** Import/Library-Namen nur als Metadaten/Stub extrahieren (bounded), keine Signatur-Umgehung/keine Keys.
 5. **[ ] Phase-4 Exit-Pack (POC):** inspect/Trace zeigt XEX/XVD-Metadaten reproduzierbar; Docs/Plan/Tests; Exit-Nachweis ohne kommerzielle Inhalte.

@@ -394,9 +394,21 @@ pub struct XexIndex {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XvcRegion {
+    pub index: u32,
+    pub offset: u64,
+    pub size: u64,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct XvcIndex {
     pub magic: Option<[u8; 4]>,
+    pub file_size: u64,
+    pub raw_header_u32: Vec<(u32, u32)>, // (offset, value)
+    pub regions: Vec<XvcRegion>,
     pub notes: Vec<String>,
+    pub warnings: Vec<String>,
     pub recognized_fields: Vec<String>,
 }
 
@@ -597,37 +609,54 @@ pub fn parse_xvc_index(bytes: &[u8]) -> Result<XvcIndex> {
     let magic = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok());
     let mut idx = XvcIndex {
         magic,
+        file_size: bytes.len() as u64,
+        raw_header_u32: vec![],
+        regions: vec![],
         notes: vec![],
+        warnings: vec![],
         recognized_fields: vec![],
     };
     match magic {
-        Some(m) if &m == b"XVCP" || &m == b"XVC2" => {
+        Some(m) if &m == b"XVCP" || &m == b"XVC2" || &m == b"XVD0" => {
             idx.recognized_fields
                 .push(format!("magic={}", String::from_utf8_lossy(&m)));
             idx.notes.push(
-                "XVC-Container erkannt (vorläufig). Struktur nicht vollständig verifiziert.".into(),
+                "XVC/XVD-Container erkannt (vorlaeufig, read-only). Struktur nicht vollstaendig verifiziert.".into(),
             );
-            // conservative: record a couple of header dwords as raw fields if present
-            if let Some(v) = read_u32_be(bytes, 0x04) {
+        }
+        _ => return Err(Error::Parse("kein XVC/XVD-Magic")),
+    }
+
+    // Bounded raw header dwords (keine Semantikannahmen ohne verifizierte Spec).
+    let max_off = bytes.len().min(0x100);
+    let mut off = 0usize;
+    while off + 4 <= max_off {
+        if let Some(v) = read_u32_be(bytes, off) {
+            idx.raw_header_u32.push((off as u32, v));
+            if off <= 0x20 {
                 idx.recognized_fields
-                    .push(format!("hdr_u32@0x04=0x{v:08x}"));
-            }
-            if let Some(v) = read_u32_be(bytes, 0x08) {
-                idx.recognized_fields
-                    .push(format!("hdr_u32@0x08=0x{v:08x}"));
-            }
-            if let Some(v) = read_u32_be(bytes, 0x0c) {
-                idx.recognized_fields
-                    .push(format!("hdr_u32@0x0c=0x{v:08x}"));
+                    .push(format!("hdr_u32@0x{off:02x}=0x{v:08x}"));
             }
         }
-        _ => return Err(Error::Parse("kein XVC-Magic")),
+        off += 4;
     }
+
+    if bytes.len() < 0x200 {
+        idx.warnings.push(format!(
+            "Containerdatei sehr klein ({} bytes) - Header moeglicherweise unvollstaendig",
+            bytes.len()
+        ));
+    }
+
+    // Region-Metadaten: ohne verifizierte Spec/Keys nur als leerer, expliziter Stub.
+    idx.notes.push(
+        "Region-Metadaten nicht geparst: benoetigt verifizierte XVD-Spec/Keys; keine Entschluesselung."
+            .into(),
+    );
     idx.notes
-        .push("Keine Entschlüsselung/keine Keys; nur read-only Container-Metadaten".into());
+        .push("Keine Entschluesselung/keine Keys; nur read-only Container-Metadaten".into());
     Ok(idx)
 }
-
 pub fn build_mount_plan(format: PackageFormat, source_name: &str) -> MountPlan {
     match format {
         PackageFormat::RawHomebrew => MountPlan {
@@ -1277,5 +1306,35 @@ mod tests {
                 .any(|w| w.contains("optional_header_count zu gross"))
         );
         assert!(idx.optional_headers.len() <= 4096);
+    }
+
+    #[test]
+    fn xvc_index_sammelt_raw_header_und_warnungen() {
+        let mut buf = vec![0u8; 0x80];
+        buf[0..4].copy_from_slice(b"XVD0");
+        buf[0x04..0x08].copy_from_slice(&0x01020304u32.to_be_bytes());
+        buf[0x08..0x0C].copy_from_slice(&0x11223344u32.to_be_bytes());
+        let idx = parse_xvc_index(&buf).unwrap();
+        assert_eq!(idx.magic, Some(*b"XVD0"));
+        assert_eq!(idx.file_size, 0x80);
+        assert!(
+            idx.raw_header_u32
+                .iter()
+                .any(|(o, v)| *o == 0x04 && *v == 0x01020304)
+        );
+        assert!(idx.warnings.iter().any(|w| w.contains("sehr klein")));
+        assert!(idx.regions.is_empty());
+        assert!(
+            idx.notes
+                .iter()
+                .any(|n| n.contains("Keine Entschluesselung"))
+        );
+    }
+
+    #[test]
+    fn xvc_index_lehnt_unbekannte_magic_ab() {
+        let buf = b"NOPE0000";
+        let err = parse_xvc_index(buf).unwrap_err();
+        assert_eq!(err, Error::Parse("kein XVC/XVD-Magic"));
     }
 }
