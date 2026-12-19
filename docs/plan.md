@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**; echtes XEX-Loading (Relocs/Imports/PE/Signatur/Keys) bleibt offen.
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC gestartet** (Scheduler/Memory/VFS/XAM-Stubs).
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -154,14 +154,16 @@ Golden-Frame-Vergleich im CI.
 5. **[x] Phase-4 Real-Exit-Pack (POC):** Doku/Plan aktualisiert. Limitierung: nur synthetische unverschluesselte XEX2-POC-Fixture, keine Relocs/Imports/Signatur/echte Titel.
 
 **Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
-### Phase 5 — Echte Titel (6–18 Monate)
-- Package-Loader mit **nutzerbereitgestellten** Keys; XEX/XVC verarbeiten.
-- Compatibility-Matrix: 5 einfache Titel → 25 → 100, mit Severity-Klassifikation.
-- Pro Titel: Boot → Menü → Gameplay → Audio → Input; Screenshots + Logs.
-- HLE-Lücken gezielt durch LLE ersetzen (Priorität nach Häufigkeit).
+### Phase 5 - Kernel-Syscalls & Nutzer-Mode-Runtime (6-12 Monate)
 
-**Exit:** Mind. 5 kaufbare Titel laufen spielbar (Menü + Gameplay + Ton + Input), dokumentiert.
+**Phase 5 POC-Grundlagen (in 5 Kleinteile):**
+1. **[x] Scheduler-POC:** deterministische Ready/Blocked/Exited-Queue + `sched_enqueue/yield/block/unblock/select_next` (kein echter CPU-Kontextswitch), Tests.
+2. **[ ] Memory-Manager-POC:** Guest-Region/Seiten-Metadaten + Alloc/Protect-Stub + Bounds/Overlap-Tests.
+3. **[ ] VFS/Device-Surface POC:** konsistente File/Dir-Metadaten-Syscalls (Open/Read/Close/ListStub), Host-Backend read-only.
+4. **[ ] XAM-aehnliche Service-Stubs:** kleine deterministische Service-Tabelle (Version/User/Profile/TitleId-Stubs), keine echten Xbox-Live-Services.
+5. **[ ] Integrationsdemo + Golden:** ein Gastfluss nutzt Scheduler/Memory/VFS/Service-Stubs + Threads/Events/Alloc deterministisch (WHPX-Golden).
 
+**Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.
 - 16 MB Flash-Memory-Fenster statt ESRAM, NVMe-/DirectStorage-ähnliche Pfade.

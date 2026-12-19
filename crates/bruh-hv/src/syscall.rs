@@ -1,6 +1,8 @@
 use bruh_core::{Error, GuestVirt, Result};
 
 use crate::heap::GuestHeap;
+use std::collections::VecDeque;
+
 use crate::object::{
     AddressSpaceObject, EventObject, Handle, KernelObject, ObjectTable, SemaphoreObject,
     ThreadObject, VfsFileObject,
@@ -117,6 +119,7 @@ pub struct KernelState {
     pub mount_handles: Vec<crate::object::Handle>,
     pub mount_files: Vec<Vec<MountFileInfo>>, // parallel zu mounts
     pub current_thread: Option<Handle>,
+    pub ready_queue: VecDeque<Handle>,
 }
 
 impl KernelState {
@@ -131,7 +134,76 @@ impl KernelState {
             mount_handles: Vec::new(),
             mount_files: Vec::new(),
             current_thread: None,
+            ready_queue: VecDeque::new(),
         })
+    }
+
+    pub fn sched_enqueue(&mut self, h: Handle) -> Result<()> {
+        let t = self.objects.get(h)?.as_thread()?;
+        if t.exited.is_some() {
+            return Err(Error::InvalidHandle);
+        }
+        if !self.ready_queue.contains(&h) && self.current_thread != Some(h) {
+            self.ready_queue.push_back(h);
+        }
+        Ok(())
+    }
+
+    pub fn sched_select_next(&mut self) -> Option<Handle> {
+        while let Some(h) = self.ready_queue.pop_front() {
+            let ok = match self.objects.get(h).and_then(|o| o.as_thread()) {
+                Ok(t) => t.exited.is_none() && !t.suspended,
+                Err(_) => false,
+            };
+            if ok {
+                self.current_thread = Some(h);
+                if let Ok(obj) = self.objects.get_mut(h)
+                    && let Ok(t) = obj.as_thread_mut()
+                {
+                    t.running = true;
+                    t.suspended = false;
+                }
+                return Some(h);
+            }
+        }
+        None
+    }
+
+    pub fn sched_yield(&mut self) -> Result<Option<Handle>> {
+        if let Some(cur) = self.current_thread.take()
+            && let Ok(obj) = self.objects.get_mut(cur)
+            && let Ok(t) = obj.as_thread_mut()
+            && t.exited.is_none()
+        {
+            t.running = false;
+            if !t.suspended {
+                self.ready_queue.push_back(cur);
+            }
+        }
+        Ok(self.sched_select_next())
+    }
+
+    pub fn sched_block_current(&mut self) -> Result<Option<Handle>> {
+        if let Some(cur) = self.current_thread.take()
+            && let Ok(obj) = self.objects.get_mut(cur)
+            && let Ok(t) = obj.as_thread_mut()
+        {
+            t.running = false;
+            t.suspended = true;
+        }
+        Ok(self.sched_select_next())
+    }
+
+    pub fn sched_unblock(&mut self, h: Handle) -> Result<()> {
+        let t = self.objects.get_mut(h)?.as_thread_mut()?;
+        if t.exited.is_some() {
+            return Err(Error::InvalidHandle);
+        }
+        t.suspended = false;
+        if !self.ready_queue.contains(&h) && self.current_thread != Some(h) {
+            self.ready_queue.push_back(h);
+        }
+        Ok(())
     }
 
     pub fn dispatch(&mut self, call: Syscall, args: &[u64]) -> Result<SyscallResult> {
@@ -1109,4 +1181,60 @@ fn current_thread_yield_und_exit_markiert_thread() {
             .value,
         7
     );
+}
+
+#[test]
+fn scheduler_ready_blocked_exit_queues() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t1 = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value as u32;
+    let t2 = k
+        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value as u32;
+    let t3 = k
+        .dispatch(Syscall::CreateThread, &[0x3000, 0xA000])
+        .unwrap()
+        .value as u32;
+    let h1 = Handle(t1);
+    let h2 = Handle(t2);
+    let h3 = Handle(t3);
+
+    k.sched_enqueue(h1).unwrap();
+    k.sched_enqueue(h2).unwrap();
+    k.sched_enqueue(h3).unwrap();
+    assert_eq!(k.sched_select_next(), Some(h1));
+    assert_eq!(k.current_thread, Some(h1));
+
+    // yield: h1 goes to back, h2 runs
+    let next = k.sched_yield().unwrap();
+    assert_eq!(next, Some(h2));
+    assert_eq!(k.ready_queue, VecDeque::from(vec![h3, h1]));
+
+    // block current (h2), next is h3
+    let next = k.sched_block_current().unwrap();
+    assert_eq!(next, Some(h3));
+    let t2o = k.objects.get(h2).unwrap().as_thread().unwrap();
+    assert!(t2o.suspended);
+    assert!(!t2o.running);
+
+    // unblock h2 -> queued
+    k.sched_unblock(h2).unwrap();
+    assert_eq!(k.ready_queue.back().copied(), Some(h2));
+
+    // exit current (h3) manually via scheduler state
+    k.sched_yield().unwrap(); // h3 -> back, h1 selected
+    assert_eq!(k.current_thread, Some(h1));
+    if let Some(cur) = k.current_thread.take() {
+        if let Ok(obj) = k.objects.get_mut(cur)
+            && let Ok(t) = obj.as_thread_mut()
+        {
+            t.exited = Some(0);
+            t.running = false;
+        }
+    }
+    let next = k.sched_select_next();
+    assert_eq!(next, Some(h2)); // h2 was unblocked and queued before h3
 }
