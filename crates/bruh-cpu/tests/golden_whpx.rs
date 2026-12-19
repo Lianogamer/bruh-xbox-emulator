@@ -1599,14 +1599,60 @@ fn golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end() {
         events.last().unwrap().reason,
         bruh_cpu::ExitReason::Halted
     ));
-    // xam status+title, call stub ok, call unknown unsupported(5),
-    // import_stub_count ok+2, set_current ok, sleep ok, pump ok+woken(1), openfile ok, read ok+'h'
+    // xam status+title, call stub ok, call unknown unsupported(5), call stub by hash ok,
+    // import_stub_count ok+2, set_current ok, sleep ok, wait_reason ok+2, pump ok+woken(1), wait_reason ok+0,
+    // openfile ok, read ok+'h', write read-only status 5
     assert_eq!(
         debugcon.borrow().bytes,
-        vec![0, 0x48, 0, 5, 0, 2, 0, 0, 0, 1, 0, 0, b'h']
+        vec![
+            0, 0x48, 0, 5, 0, 0, 2, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, b'h', 5
+        ]
     );
     let st = &syscall.borrow().kernel.import_stub_calls;
-    assert_eq!(st.len(), 2);
-    assert_eq!(st[0].0, 0);
-    assert_eq!(st[1].0, 1);
+    assert_eq!(st.len(), 3);
+    assert_eq!(st[0].0, 0); // CallImportStub(0)
+    assert_eq!(st[1].0, 1); // CallImportStub(1)
+    assert_eq!(st[2].0, 0); // CallImportStubByHash(xboxkrnl.exe)
+    let trace = &syscall.borrow().kernel.syscall_trace;
+    assert!(
+        trace
+            .iter()
+            .any(|e| e.op == bruh_hv::SyscallOp::CallImportStubByHash as u32 && e.status == 0)
+    );
+}
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_stub_hash_and_trace_query() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::{GuestVirt, ImportStubEntry, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32StubHashTraceDemo).unwrap();
+    cpu.set_auto_handle(false);
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let hash = bruh_hv::syscall::fnv1a32(b"xboxkrnl.exe");
+    k.import_stubs.push(ImportStubEntry {
+        name: "xboxkrnl.exe".into(),
+        status: "stub".into(),
+        stub_addr: 0xFFFF_0000,
+        ordinal: 0,
+        name_hash: hash,
+    });
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(40_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // call_by_hash status=0; trace_count status=0,count=1 (before count-query entry is pushed);
+    // trace[0].op status=0,op=44; trace[0].status status=0,status=0
+    assert_eq!(debugcon.borrow().bytes, vec![0, 0, 1, 0, 44, 0, 0]);
 }

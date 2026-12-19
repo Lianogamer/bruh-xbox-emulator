@@ -104,6 +104,7 @@ pub(super) enum GuestMode {
     Flat32RelocSchedVfsXamDemo,
     Flat32VfsWriteBlockDemo,
     Flat32ImportRelocComboDemo,
+    Flat32StubHashTraceDemo,
 }
 
 impl GuestMode {
@@ -136,6 +137,7 @@ impl GuestMode {
             Self::Flat32RelocSchedVfsXamDemo => build_reloc_sched_vfs_xam_demo_payload(),
             Self::Flat32VfsWriteBlockDemo => build_vfs_write_block_demo_payload(),
             Self::Flat32ImportRelocComboDemo => build_import_reloc_combo_demo_payload(),
+            Self::Flat32StubHashTraceDemo => build_stub_hash_trace_demo_payload(),
         }
     }
 
@@ -1183,6 +1185,7 @@ fn build_vfs_write_block_demo_payload() -> Vec<u8> {
 fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
     use super::guest_sdk::*;
     let mut a = GuestAsm::new();
+    let hash = fnv1a32(b"xboxkrnl.exe");
 
     // XAM title id (field 1) -> status, low byte
     a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 1, 0);
@@ -1198,6 +1201,11 @@ fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
 
     // CallImportStub(1) unknown -> status 5 (Unsupported)
     a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CallImportStubByHash(hash) -> status 0
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, hash, 0);
     a.syscall_read_status_al();
     a.debugcon_emit_al();
 
@@ -1218,12 +1226,24 @@ fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
     a.syscall_invoke(SYSCALL_OP_SLEEP_TICKS);
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_REASON);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 2 (sleep_ticks)
     a.syscall_set_arg0(1);
     a.syscall_invoke(SYSCALL_OP_PUMP_TICKS);
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 0
     a.syscall_read_result_eax();
     a.debugcon_emit_al(); // 1 (woken)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_REASON);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 0 (none)
 
     // VFS read
     a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
@@ -1237,6 +1257,58 @@ fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
     a.debugcon_emit_al(); // 0
     a.syscall_read_result_eax();
     a.debugcon_emit_al(); // 'h'
+
+    // VFS read-only write attempt
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(b'X' as u32);
+    a.syscall_invoke(SYSCALL_OP_WRITE_FILE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 5
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in bytes {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+fn build_stub_hash_trace_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+    let hash = fnv1a32(b"xboxkrnl.exe");
+
+    // CallImportStubByHash(hash) -> status 0
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, hash, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // GetTraceCount -> status, count
+    a.syscall_call0_status(SYSCALL_OP_GET_TRACE_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetTraceEntry(0,0) op -> should be CALL_IMPORT_STUB_BY_HASH (44)
+    a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetTraceEntry(0,1) status -> 0
+    a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 1);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
 
     a.hlt();
     a.bytes().to_vec()

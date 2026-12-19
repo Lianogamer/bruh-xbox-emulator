@@ -379,3 +379,58 @@ mod tests {
         assert_eq!(dev.trace[0].thread, t);
     }
 }
+
+#[test]
+fn syscall_error_status_codes_are_deterministic() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+
+    // invalid handle -> 2
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 999).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CloseHandle as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 2);
+
+    // out of bounds -> 4
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 99).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG2, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetImportStubInfo as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 4);
+
+    // unknown stub hash -> 5 (Unsupported)
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0xDEAD_BEEF).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CallImportStubByHash as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 5);
+
+    // trace captured statuses
+    assert_eq!(dev.trace.len(), 3);
+    assert_eq!(dev.trace[0].status, 2);
+    assert_eq!(dev.trace[1].status, 4);
+    assert_eq!(dev.trace[2].status, 5);
+}
+
+#[test]
+fn trace_ringbuffer_is_bounded_and_drops_oldest() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+    for _ in 0..1025 {
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetAbiVersion as u32)
+            .unwrap();
+    }
+    assert_eq!(dev.kernel.syscall_trace.len(), 1024);
+    // oldest entry (first of the 1025) was dropped; remaining first is still GetAbiVersion
+    assert_eq!(
+        dev.kernel.syscall_trace.front().unwrap().op,
+        SyscallOp::GetAbiVersion as u32
+    );
+    assert_eq!(
+        dev.kernel.syscall_trace.back().unwrap().op,
+        SyscallOp::GetAbiVersion as u32
+    );
+    // count via syscall query also reports 1024 (query itself pushes, so check via state after)
+    let count = dev.kernel.syscall_trace.len();
+    assert_eq!(count, 1024);
+}

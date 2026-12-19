@@ -205,6 +205,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] VFS-Mount-Handle + Read-Only-Blockade im selben XEX2-Gast:** `Flat32VfsWriteBlockDemo` nutzt `OpenMount` + WriteFile-Blockade + invalid index; Golden aktualisiert.
 5. **[x] End-to-End Kombi-Golden:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` erweitert um ImportStub-Count-Query (ImportStub-Query/Dispatch + Reloc + VFS + WaitTicks + XAM).
 
+**Nächster 5er-Block (Kernel/Loader/Observability POC, abgeschlossen):**
+1. **[x] Guest-Payload StubByHash + Trace-Query:** `Flat32StubHashTraceDemo` (CallImportStubByHash + GetTraceCount/GetTraceEntry -> Debugcon) + WHPX-Golden `golden_stub_hash_and_trace_query`.
+2. **[x] Syscall-Fehlercode-Determinismus:** Device-Test `syscall_error_status_codes_are_deterministic` (InvalidHandle=2, OutOfBounds=4, UnknownStubHash/Unsupported=5) + Trace-Status geprüft.
+3. **[x] BootPlan/Inspect Import-Stub Notes:** stabile `import-stub: ordinal=... name=... status=... hash=0x...` Notes im BootPlan; Inspect/CLI geben hash/ordinal aus.
+4. **[x] Trace-Ringbuffer-Overflow:** Device-Test `trace_ringbuffer_is_bounded_and_drops_oldest` (bounded 1024, älteste fallen raus).
+5. **[x] End-to-End Golden erweitert:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (PE-XEX2 + Reloc + StubByHash + Trace-Ringpuffer + VFS-RO-Write + WaitReason + XAM).
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.

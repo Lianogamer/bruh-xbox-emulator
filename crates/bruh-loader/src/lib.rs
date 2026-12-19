@@ -1332,6 +1332,12 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             "import-stubs: known={} unknown={} (no-link)",
                             stub_known, stub_unknown
                         ));
+                        for s in &stubs {
+                            plan.notes.push(format!(
+                                "import-stub: ordinal={} name={} status={} hash=0x{:08x}",
+                                s.ordinal, s.name, s.status, s.name_hash
+                            ));
+                        }
                     }
                     plan.notes.push("Boot-Plan ohne Entschlüsselung: Imports/Segmente nur teilweise aus Header ableitbar".into());
                 }

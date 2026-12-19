@@ -117,6 +117,8 @@ pub enum WhpxGuestMode {
     Flat32VfsWriteBlockDemo,
     /// Kombi: ImportStub-Dispatch + Reloc + VFS + WaitTicks + XAM.
     Flat32ImportRelocComboDemo,
+    /// Import-Stub-By-Hash + Trace-Query Demo.
+    Flat32StubHashTraceDemo,
 }
 
 impl WhpxGuestMode {
@@ -154,6 +156,7 @@ impl WhpxGuestMode {
             Self::Flat32RelocSchedVfsXamDemo => GuestMode::Flat32RelocSchedVfsXamDemo,
             Self::Flat32VfsWriteBlockDemo => GuestMode::Flat32VfsWriteBlockDemo,
             Self::Flat32ImportRelocComboDemo => GuestMode::Flat32ImportRelocComboDemo,
+            Self::Flat32StubHashTraceDemo => GuestMode::Flat32StubHashTraceDemo,
         }
     }
 }
