@@ -102,6 +102,8 @@ pub(super) enum GuestMode {
     Flat32VfsReadDemo,
     Flat32Xex2ComboDemo,
     Flat32RelocSchedVfsXamDemo,
+    Flat32VfsWriteBlockDemo,
+    Flat32ImportRelocComboDemo,
 }
 
 impl GuestMode {
@@ -132,6 +134,8 @@ impl GuestMode {
             Self::Flat32VfsReadDemo => build_vfs_read_demo_payload(),
             Self::Flat32Xex2ComboDemo => build_xex2_combo_demo_payload(),
             Self::Flat32RelocSchedVfsXamDemo => build_reloc_sched_vfs_xam_demo_payload(),
+            Self::Flat32VfsWriteBlockDemo => build_vfs_write_block_demo_payload(),
+            Self::Flat32ImportRelocComboDemo => build_import_reloc_combo_demo_payload(),
         }
     }
 
@@ -1118,6 +1122,93 @@ fn build_reloc_sched_vfs_xam_demo_payload() -> Vec<u8> {
     a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
     a.syscall_read_status_al();
     a.debugcon_emit_al();
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_vfs_write_block_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // OpenMountFile(0,0) -> store handle @0x8104
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // WriteFile(handle,0,'X') -> should fail read-only
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(b'X' as u32);
+    a.syscall_invoke(SYSCALL_OP_WRITE_FILE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 5 (Unsupported)
+
+    // OpenMountFile(0,99) invalid path/index -> should fail bounds
+    a.syscall_call_status(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 99);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 4 (OutOfBounds)
+
+    // CloseHandle(file)
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // XAM title id (field 1) -> status, low byte
+    a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // CallImportStub(0) known stub -> status 0
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB, 0, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CallImportStub(1) unknown -> status 5 (Unsupported)
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // SleepTicks/PumpTicks metadata
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x1000, 0x8000, 0x8100);
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_SET_CURRENT_THREAD);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0(1);
+    a.syscall_invoke(SYSCALL_OP_SLEEP_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0(1);
+    a.syscall_invoke(SYSCALL_OP_PUMP_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1 (woken)
+
+    // VFS read
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(1);
+    a.syscall_invoke(SYSCALL_OP_READ_FILE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 'h'
 
     a.hlt();
     a.bytes().to_vec()

@@ -242,6 +242,12 @@ fn run_xex_homebrew_poc() {
             return;
         }
     };
+    let boot_plan = bruh_loader::build_boot_plan(
+        bruh_loader::PackageFormat::Xex,
+        &xex,
+        "synthetic-xex2-poc.xex",
+    );
+    let import_stubs = boot_plan.import_stub_resolutions();
 
     let mut cpu = match WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32Mmio) {
         Ok(cpu) => cpu,
@@ -274,7 +280,16 @@ fn run_xex_homebrew_poc() {
         dev.kernel.boot_info.image_size = image.len() as u64;
         dev.kernel.boot_info.entry = entry;
         dev.kernel.boot_info.title_id = 0; // XEX2-POC hat keine echte TitleId
-        dev.kernel.boot_info.import_count = 0; // XEX2-POC hat keine Import-Metadaten
+        dev.kernel.boot_info.import_count = boot_plan.imports.len() as u64;
+        dev.kernel.import_stubs = import_stubs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| bruh_hv::ImportStubEntry {
+                name: s.name.clone(),
+                status: s.status.to_string(),
+                stub_addr: 0xFFFF_0000u64 + (i as u64) * 0x10,
+            })
+            .collect();
         let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
         let _thread =
             dev.kernel
@@ -308,6 +323,21 @@ fn run_xex_homebrew_poc() {
         image.len(),
         reloc_count
     );
+    println!(
+        "xex2-poc: pe_reloc_rva=0x{:x} pe_reloc_size=0x{:x} pe_format=0x{:x}",
+        boot_plan.pe_reloc_rva,
+        boot_plan.pe_reloc_size,
+        boot_plan.pe_format.unwrap_or(0)
+    );
+    println!(
+        "xex2-poc: import_stubs={} (known={}, unknown={})",
+        import_stubs.len(),
+        import_stubs.iter().filter(|s| s.status == "stub").count(),
+        import_stubs.iter().filter(|s| s.status != "stub").count()
+    );
+    for s in &import_stubs {
+        println!("xex2-poc: import_stub name={} status={} ", s.name, s.status);
+    }
     println!("debugcon bytes: {:?}", bytes);
     println!("debugcon text: {}", text.escape_debug());
     for e in &run_res.events {

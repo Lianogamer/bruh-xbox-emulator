@@ -113,6 +113,10 @@ pub enum WhpxGuestMode {
     Flat32Xex2ComboDemo,
     /// Kombinierter POC: XAM + Thread/Sched-Wait + VFS Read (für Reloc-Golden).
     Flat32RelocSchedVfsXamDemo,
+    /// VFS Read-only Blockade Demo (write + invalid path).
+    Flat32VfsWriteBlockDemo,
+    /// Kombi: ImportStub-Dispatch + Reloc + VFS + WaitTicks + XAM.
+    Flat32ImportRelocComboDemo,
 }
 
 impl WhpxGuestMode {
@@ -148,6 +152,8 @@ impl WhpxGuestMode {
             Self::Flat32VfsReadDemo => GuestMode::Flat32VfsReadDemo,
             Self::Flat32Xex2ComboDemo => GuestMode::Flat32Xex2ComboDemo,
             Self::Flat32RelocSchedVfsXamDemo => GuestMode::Flat32RelocSchedVfsXamDemo,
+            Self::Flat32VfsWriteBlockDemo => GuestMode::Flat32VfsWriteBlockDemo,
+            Self::Flat32ImportRelocComboDemo => GuestMode::Flat32ImportRelocComboDemo,
         }
     }
 }

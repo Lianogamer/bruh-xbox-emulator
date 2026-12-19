@@ -53,6 +53,9 @@ pub enum SyscallOp {
     PumpTicks = 38,
     GetThreadWaitTicks = 39,
     WriteFile = 40,
+    GetImportStubCount = 41,
+    GetImportStubInfo = 42,
+    GetThreadWaitReason = 43,
 }
 
 impl SyscallOp {
@@ -99,6 +102,9 @@ impl SyscallOp {
             38 => Self::PumpTicks,
             39 => Self::GetThreadWaitTicks,
             40 => Self::WriteFile,
+            41 => Self::GetImportStubCount,
+            42 => Self::GetImportStubInfo,
+            43 => Self::GetThreadWaitReason,
             _ => return None,
         })
     }
@@ -147,6 +153,9 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::PumpTicks => Syscall::PumpTicks,
         SyscallOp::GetThreadWaitTicks => Syscall::GetThreadWaitTicks,
         SyscallOp::WriteFile => Syscall::WriteFile,
+        SyscallOp::GetImportStubCount => Syscall::GetImportStubCount,
+        SyscallOp::GetImportStubInfo => Syscall::GetImportStubInfo,
+        SyscallOp::GetThreadWaitReason => Syscall::GetThreadWaitReason,
     }
 }
 

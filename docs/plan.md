@@ -191,6 +191,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] Read-only-VFS-Blockade:** `WriteFile` (Op 40) lehnt read-only deterministisch ab; Test deckt Schreibversuch + ungueltigen Pfad.
 5. **[x] Kombinierter Golden:** `golden_xex2_plain_pe_reloc_sched_vfs_xam_combo_end_to_end` (PE-mapped XEX2 + Reloc + VFS + Thread/Sched-Wait + XAM + Syscall-Trace).
 
+**Nächster 5er-Block (Kernel/Loader/Observability POC, abgeschlossen):**
+1. **[x] Import-Stub-Tabelle per Syscall abfragbar:** `GetImportStubCount`/`GetImportStubInfo` (Ops 41/42), `ImportStubEntry.stub_addr`, Test `import_stub_table_query_metadata`.
+2. **[x] `run xex-homebrew-poc` CLI-Report:** gibt Reloc-/PE-Reloc-/Import-Stub-Report aus und seedet Stub-Metadaten in Kernel-State.
+3. **[x] Thread-Wait-Reason/Status-Codes:** `GetThreadWaitReason` (Op 43, none/suspended/sleep_ticks/exited) + Test.
+4. **[x] WHPX-Golden VFS-Read-only-Blockade:** `golden_xex2_vfs_readonly_blockade_end_to_end` (XEX2-Gast: WriteFile read-only + invalid index -> deterministische Statuscodes).
+5. **[x] Kombi-Golden:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (ImportStub-Dispatch + Reloc + VFS + WaitTicks + XAM).
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.

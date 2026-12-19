@@ -93,6 +93,12 @@ pub enum Syscall {
     GetThreadWaitTicks,
     /// (file_handle, offset, byte) -> 0 (write; POC: read-only mount lehnt ab)
     WriteFile,
+    /// () -> import stub count
+    GetImportStubCount,
+    /// (index, field, offset) -> field: 0=status(1=stub/0=unknown),1=stub_addr_lo32,2=name_len,3=name_packed8
+    GetImportStubInfo,
+    /// (handle) -> wait reason: 0=none,1=suspended,2=sleep_ticks,3=exited
+    GetThreadWaitReason,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -141,6 +147,7 @@ pub struct MountFileInfo {
 pub struct ImportStubEntry {
     pub name: String,
     pub status: String,
+    pub stub_addr: u64,
 }
 
 /// Minimaler Kernelzustand für Objekt-/Syscall-Skelett.
@@ -863,6 +870,58 @@ impl KernelState {
                     return Err(Error::Unsupported("vfs read-only"));
                 }
                 Err(Error::Unsupported("vfs write not implemented"))
+            }
+            Syscall::GetImportStubCount => Ok(SyscallResult::ok(self.import_stubs.len() as u64)),
+            Syscall::GetImportStubInfo => {
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
+                let field = *args.get(1).unwrap_or(&0) as u32;
+                let offset = *args.get(2).unwrap_or(&0) as usize;
+                let Some(stub) = self.import_stubs.get(idx) else {
+                    return Err(Error::OutOfBounds {
+                        addr: idx as u64,
+                        len: self.import_stubs.len() as u64,
+                    });
+                };
+                let v = match field {
+                    0 => {
+                        if stub.status == "stub" {
+                            1
+                        } else {
+                            0
+                        }
+                    }
+                    1 => stub.stub_addr as u32 as u64,
+                    2 => stub.name.len() as u64,
+                    3 => {
+                        let bytes = stub.name.as_bytes();
+                        if offset >= bytes.len() {
+                            0
+                        } else {
+                            let n = (bytes.len() - offset).min(4);
+                            let mut out = (n as u64) << 32;
+                            for i in 0..n {
+                                out |= (bytes[offset + i] as u64) << (8 * i);
+                            }
+                            out
+                        }
+                    }
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetThreadWaitReason => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                let t = self.objects.get(h)?.as_thread()?;
+                let reason = if t.exited.is_some() {
+                    3u64
+                } else if t.wait_ticks_remaining > 0 {
+                    2
+                } else if t.suspended {
+                    1
+                } else {
+                    0
+                };
+                Ok(SyscallResult::ok(reason))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1652,10 +1711,12 @@ fn call_import_stub_logs_and_dispatches() {
     k.import_stubs.push(ImportStubEntry {
         name: "xboxkrnl.exe".into(),
         status: "stub".into(),
+        stub_addr: 0xFFFF_0000,
     });
     k.import_stubs.push(ImportStubEntry {
         name: "custom.dll".into(),
         status: "unknown".into(),
+        stub_addr: 0xFFFF_0010,
     });
 
     let ok = k.dispatch(Syscall::CallImportStub, &[0]).unwrap().value;
@@ -1751,4 +1812,102 @@ fn read_only_vfs_blocks_write_and_invalid_path() {
         .dispatch(Syscall::WriteFile, &[fh, 0, b'X' as u64])
         .unwrap_err();
     assert_eq!(err, Error::Unsupported("vfs read-only"));
+}
+
+#[test]
+fn import_stub_table_query_metadata() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    k.import_stubs.push(ImportStubEntry {
+        name: "xboxkrnl.exe".into(),
+        status: "stub".into(),
+        stub_addr: 0xFFFF_0000,
+    });
+    k.import_stubs.push(ImportStubEntry {
+        name: "custom.dll".into(),
+        status: "unknown".into(),
+        stub_addr: 0xFFFF_0010,
+    });
+
+    let count = k.dispatch(Syscall::GetImportStubCount, &[]).unwrap().value;
+    assert_eq!(count, 2);
+    let status0 = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 0, 0])
+        .unwrap()
+        .value;
+    let status1 = k
+        .dispatch(Syscall::GetImportStubInfo, &[1, 0, 0])
+        .unwrap()
+        .value;
+    assert_eq!(status0, 1);
+    assert_eq!(status1, 0);
+    let addr0 = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 1, 0])
+        .unwrap()
+        .value;
+    assert_eq!(addr0, 0xFFFF_0000);
+    let name_len = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 2, 0])
+        .unwrap()
+        .value;
+    assert_eq!(name_len as usize, "xboxkrnl.exe".len());
+    let packed = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 3, 0])
+        .unwrap()
+        .value;
+    let n = (packed >> 32) as usize;
+    let mut bytes = Vec::new();
+    for i in 0..n {
+        bytes.push(((packed >> (8 * i)) & 0xff) as u8);
+    }
+    assert_eq!(&bytes, b"xbox");
+}
+
+#[test]
+fn thread_wait_reason_codes() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t1 = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value as u32;
+    let h1 = Handle(t1);
+    k.dispatch(Syscall::SetCurrentThread, &[t1 as u64]).unwrap();
+
+    let r = k
+        .dispatch(Syscall::GetThreadWaitReason, &[t1 as u64])
+        .unwrap()
+        .value;
+    assert_eq!(r, 0); // none
+
+    k.dispatch(Syscall::SleepTicks, &[2]).unwrap();
+    let r = k
+        .dispatch(Syscall::GetThreadWaitReason, &[t1 as u64])
+        .unwrap()
+        .value;
+    assert_eq!(r, 2); // sleep_ticks
+
+    // manual suspend on other thread
+    let t2 = k
+        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value as u32;
+    k.dispatch(Syscall::SuspendThread, &[t2 as u64]).unwrap();
+    let r2 = k
+        .dispatch(Syscall::GetThreadWaitReason, &[t2 as u64])
+        .unwrap()
+        .value;
+    assert_eq!(r2, 1); // suspended
+
+    // exit
+    k.dispatch(Syscall::SchedNext, &[]).unwrap(); // pick none? t2 suspended, t1 waiting
+    // make t1 runnable again
+    k.dispatch(Syscall::PumpTicks, &[2]).unwrap();
+    let next = k.dispatch(Syscall::SchedNext, &[]).unwrap().value as u32;
+    assert_eq!(next, t1);
+    k.dispatch(Syscall::ExitThread, &[7]).unwrap();
+    let r = k
+        .dispatch(Syscall::GetThreadWaitReason, &[t1 as u64])
+        .unwrap()
+        .value;
+    assert_eq!(r, 3); // exited
+    let _ = h1;
 }
