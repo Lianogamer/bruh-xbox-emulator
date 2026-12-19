@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC-Grundlagen vorhanden** (XEX/XVD-Index read-only, Block-Device, Import-Stub; echtes Laden/Starten unverschluesselter Homebrew-XEX noch offen).
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**; echtes XEX-Loading (Relocs/Imports/PE/Signatur/Keys) bleibt offen.
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -150,8 +150,8 @@ Golden-Frame-Vergleich im CI.
 1. **[x] Unverschluesseltes XEX2-POC-Lademodell:** `load_unencrypted_xex2_poc` (bounded, synthetisch, keine Keys/keine Signatur-Umgehung) + Tests.
 2. **[x] XEX2-Image-Mapping (POC):** `plan_xex2_poc_guest_mapping` (Load-Addr/Entry deterministisch, Fallback/Bounds) + Tests; WHPX-RAM-Copy folgt im Startpfad.
 3. **[ ] Gast-Startpfad (POC):** ruh run xex-homebrew-poc/Bootpfad startet synthetische XEX2-Fixture bis Debugcon/Exit-Marker.
-4. **[ ] WHPX-Golden/Trace:** reproduzierbarer Golden-Test fuer synthetische unverschluesselte Homebrew-XEX2.
-5. **[ ] Phase-4 Real-Exit-Pack:** Doku/Plan/Limitierungen aktualisiert; nur legaler unverschluesselter Homebrew-Pfad.
+4. **[x] WHPX-Golden/Trace:** `golden_xex2_homebrew_poc_load_and_run` (WHPX, ignored) bestaetigt Load+Map+Run+Debugcon.
+5. **[x] Phase-4 Real-Exit-Pack (POC):** Doku/Plan aktualisiert. Limitierung: nur synthetische unverschluesselte XEX2-POC-Fixture, keine Relocs/Imports/Signatur/echte Titel.
 
 **Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
 ### Phase 5 — Echte Titel (6–18 Monate)

@@ -210,6 +210,99 @@ fn run_machine_smoke() {
 }
 
 #[cfg(windows)]
+fn run_xex_homebrew_poc() {
+    use bruh_cpu::{Backend, machine::Machine, whpx::WhpxBackend};
+
+    // Tiny flat32 payload: print "XEX!\n" to debugcon (port 0xE9) then HLT.
+    let payload: &[u8] = &[
+        0xB0, b'X', 0xE6, 0xE9, 0xB0, b'E', 0xE6, 0xE9, 0xB0, b'X', 0xE6, 0xE9, 0xB0, b'!', 0xE6,
+        0xE9, 0xB0, b'\n', 0xE6, 0xE9, 0xF4,
+    ];
+    let image_base: u32 = 0x0010_0000;
+    let entry_offset: u32 = 0x200; // payload starts at header_size
+    let xex = bruh_loader::make_synthetic_unencrypted_xex2_poc(payload, image_base, entry_offset);
+    let img = match bruh_loader::load_unencrypted_xex2_poc(&xex) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("XEX2-POC-Laderfehler: {e}");
+            return;
+        }
+    };
+    let (load_addr, entry) = match bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("XEX2-POC-Mappingfehler: {e}");
+            return;
+        }
+    };
+
+    let mut cpu = match WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32Mmio) {
+        Ok(cpu) => cpu,
+        Err(err) => {
+            eprintln!("WHPX nicht verfuegbar: {err}");
+            return;
+        }
+    };
+    cpu.set_auto_handle(false);
+    if let Err(err) = cpu.write_guest(load_addr, &img.image) {
+        eprintln!("XEX2-POC Image-Write fehlgeschlagen: {err}");
+        return;
+    }
+    if let Err(err) = cpu.write_reg_u64(0x0000_0010, entry) {
+        eprintln!("RIP setzen fehlgeschlagen: {err}");
+        return;
+    }
+
+    let mounts = default_run_mounts();
+    let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, img.image.len() as u64, entry);
+    let debugcon = devs.debugcon;
+    let present = devs.present;
+    let gpu_mmio = devs.gpu_mmio;
+    let _debug = devs.debug;
+    let syscall = devs.syscall;
+
+    {
+        let mut dev = syscall.borrow_mut();
+        let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
+        let _thread =
+            dev.kernel
+                .objects
+                .insert(bruh_hv::KernelObject::Thread(bruh_hv::ThreadObject {
+                    name: "xex2-poc-main".into(),
+                    entry: bruh_core::GuestVirt(entry),
+                    stack: bruh_core::GuestVirt(0x8000),
+                    suspended: false,
+                    exited: None,
+                    running: true,
+                }));
+    }
+
+    let mut machine = Machine::new(cpu, bus);
+    setup_default_scanout(&present);
+    let mut gpu = bruh_gpu::SoftwareGpu::new(64, 64);
+    let run_res = match run_flat32_loop(&mut machine, &gpu_mmio, &present, &mut gpu, 200_000) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("{err}");
+            return;
+        }
+    };
+
+    let bytes = debugcon.borrow().bytes.clone();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    println!(
+        "xex2-poc: load_addr=0x{load_addr:x} entry=0x{entry:x} image_size={}",
+        img.image.len()
+    );
+    println!("debugcon bytes: {:?}", bytes);
+    println!("debugcon text: {}", text.escape_debug());
+    for e in &run_res.events {
+        println!("{}", bruh_cpu::trace::TraceEvent::to_json_line(e));
+    }
+    println!("rip=0x{:x}", machine.instruction_pointer().0);
+}
+
+#[cfg(windows)]
 fn run_guest(name: &str) {
     use bruh_cpu::{Backend, machine::Machine, whpx::WhpxBackend};
 
@@ -2206,6 +2299,16 @@ fn main() {
             }
         }
         Some("run") => match args.get(1) {
+            Some(name) if name == "xex-homebrew-poc" => {
+                #[cfg(windows)]
+                {
+                    run_xex_homebrew_poc();
+                }
+                #[cfg(not(windows))]
+                {
+                    eprintln!("xex-homebrew-poc nur unter Windows/WHPX verfuegbar.");
+                }
+            }
             Some(name) => run_guest(name),
             None => {
                 eprintln!("Fehlender Gastname. Beispiel: bruh run debugcall");

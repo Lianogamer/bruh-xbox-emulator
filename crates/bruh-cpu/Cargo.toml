@@ -12,3 +12,4 @@ bruh-core.workspace = true
 [dev-dependencies]
 bruh-hv = { path = "../bruh-hv" }
 bruh-gpu = { path = "../bruh-gpu" }
+bruh-loader = { path = "../bruh-loader" }

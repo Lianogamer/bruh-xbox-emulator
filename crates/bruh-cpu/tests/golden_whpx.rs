@@ -725,3 +725,48 @@ fn golden_syscall_error_paths() {
     // last status is OK from GetAbiVersion
     assert_eq!(syscall.borrow().last_status, 0);
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_homebrew_poc_load_and_run() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{
+        Backend,
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode},
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // Tiny flat32 payload: print "XEX!\\n" to debugcon (port 0xE9) then HLT.
+    let payload: &[u8] = &[
+        0xB0, b'X', 0xE6, 0xE9, 0xB0, b'E', 0xE6, 0xE9, 0xB0, b'X', 0xE6, 0xE9, 0xB0, b'!', 0xE6,
+        0xE9, 0xB0, b'\n', 0xE6, 0xE9, 0xF4,
+    ];
+    let image_base: u32 = 0x0010_0000;
+    let entry_offset: u32 = 0x200;
+    let xex = bruh_loader::make_synthetic_unencrypted_xex2_poc(payload, image_base, entry_offset);
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &img.image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    assert_eq!(debugcon.borrow().bytes, b"XEX!\n".to_vec());
+    assert_eq!(
+        machine.instruction_pointer().0,
+        entry + payload.len() as u64
+    );
+}

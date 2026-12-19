@@ -673,6 +673,39 @@ pub struct Xex2LoadImage {
     pub image: Vec<u8>,
 }
 
+/// Baut eine synthetische, unverschluesselte XEX2-POC-Datei (nur fuer Tests/Demo).
+/// Layout (POC): [XEX2-Header+Optional+Security] + Padding + Payload.
+/// Keine Keys, keine Signatur, keine echte XEX2-Semantik.
+pub fn make_synthetic_unencrypted_xex2_poc(
+    payload: &[u8],
+    image_base: u32,
+    entry_offset: u32,
+) -> Vec<u8> {
+    let header_size: u32 = 0x200;
+    let image_size = header_size as usize + payload.len();
+    let mut buf = vec![0u8; image_size];
+    buf[0..4].copy_from_slice(b"XEX2");
+    buf[0x04..0x08].copy_from_slice(&0u32.to_be_bytes()); // module_flags (POC)
+    buf[0x08..0x0C].copy_from_slice(&0u32.to_be_bytes()); // pe_data_offset (unused POC)
+    buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+    buf[0x14..0x18].copy_from_slice(&2u32.to_be_bytes()); // optional_header_count
+
+    let k1 = (0x0101u32 << 8) | 0x01; // entry_point
+    buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    buf[0x1C..0x20].copy_from_slice(&(image_base.wrapping_add(entry_offset)).to_be_bytes());
+    let k2 = (0x0102u32 << 8) | 0x01; // image_base
+    buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+    buf[0x24..0x28].copy_from_slice(&image_base.to_be_bytes());
+
+    // SecurityInfo (minimal)
+    buf[0x80..0x84].copy_from_slice(&header_size.to_be_bytes());
+    buf[0x84..0x88].copy_from_slice(&(image_size as u32).to_be_bytes());
+
+    let payload_off = header_size as usize;
+    buf[payload_off..payload_off + payload.len()].copy_from_slice(payload);
+    buf
+}
+
 /// Berechnet eine deterministische Gast-Abbildung fuer den synthetischen POC-Pfad.
 /// Liefert (load_addr, entry_addr). Keine Relocs/Imports/Signatur.
 pub fn plan_xex2_poc_guest_mapping(
