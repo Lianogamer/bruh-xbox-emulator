@@ -121,7 +121,7 @@ Debug-/Fallback-Backend erhalten.
 - MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - HV/Syscall-Grundlagen vorhanden (`bruh-hv`: object/heap/syscall/device, VFS-Mount-Syscalls/BootInfo-Pfad im neuen Stand).
 - KVM-Backend-Skeleton (`bruh-cpu::kvm`, compile-gated) als zweiter Backend-Pfad angelegt.
-- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`.
+- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`, `golden_homebrew_kernel_demo`.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`, `boot-run`/Report-Pfade (neuer Stand).
 
 ### Phase 3 — Erste Grafik (3–6 Monate)
@@ -218,14 +218,14 @@ Golden-Frame-Vergleich im CI.
 
 ## 8. Nächste Schritte (konkret)
 
-### Sofort (Phase 2 fortsetzen)
-1. **KVM-Backend (Linux)** als zweites `Backend`-Trait-Backend (mindestens Skeleton + compile-gated), analog zu WHPX.
-2. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events (Carry-over aus Phase 1).
-3. **Syscall/Objektmodell härten:** Threads/Events/Semaphores/VFS/Handles mit deterministischen Test-Gästen und Golden-Traces.
-4. **Debugcall/Hypercall-ABI v0.2:** strukturierte Return-Codes/Register-Args dokumentieren (`docs/abi.md`) und VMCALL-Pfad weiter evaluieren.
-5. **GDB-Stub ausbauen:** Ctrl-C/Interrupt, stabilere Breakpoint-Semantik ueber Machine+Bus (`G`/`vCont` vorhanden).
-6. **MMIO/x86-Decoder verbreitern:** weitere Store/Load-Semantik (ALU-RMW/FF-Gruppe), mehr SIB/REX-Kantenfälle + Fuzz-Golden.
+### Phase 2 Rest (in 5 Kleinteile)
 
+1. **[x] Integrierter Homebrew-Kernel-Demo (POC):** Ein Gast nutzt Alloc + Thread + Event + MountFile-Read + Close + ExitThread in einem Lauf.
+   - Nachweis: `golden_homebrew_kernel_demo` (WHPX) + Guest `homebrew-kernel-demo`.
+2. **[ ] ABI/Syscall-Haertung fuer Demo:** Rueckgabecodes/Fehlerpfade/Objektinfo-Felder konsistent dokumentieren (`docs/abi.md`) und mit Goldens absichern.
+3. **[ ] Minimaler Thread-/Wait-Fortschritt:** kooperatives POC-Modell (Runnable/Blocked/Exit-Zustand, Yield/Wait-Semantik) fuer "Threads nutzen" ueber Objektmetadaten hinaus.
+4. **[ ] Debug/Trace/Decoder fuer Demo:** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
+5. **[ ] Phase-2 Exit-Pack:** stabiler CLI/Demo-Flow (`run homebrew-kernel-demo`/Smoke), Doku/Plan aktualisiert, Exit-Nachweis als reproduzierbarer Test/Trace.
 ### Danach
 7. **Loader-Realitätspfad:** XVD/XVC/XEX-Header lesen (nur nutzerbereitgestellte Dateien), keine Keys im Repo.
 8. **GPU-Pfad Richtung Phase 3:** PM4-Command-Stream aus Ring/Submit reproduzierbar in Traces/Golden-Frames.

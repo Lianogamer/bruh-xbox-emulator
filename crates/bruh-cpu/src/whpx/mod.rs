@@ -99,6 +99,8 @@ pub enum WhpxGuestMode {
     Flat32MountSyscallSmoke,
     /// OpenMount auf key-required Mount -> Fehlerstatus.
     Flat32OpenMountBlockedSmoke,
+    /// Integrierter Phase-2-Demo-Gast: Alloc + Thread + Event + MountFileRead + Close/Exit.
+    Flat32HomebrewKernelDemo,
 }
 
 impl WhpxGuestMode {
@@ -122,6 +124,7 @@ impl WhpxGuestMode {
             Self::Flat32MountInfoSmoke => GuestMode::Flat32MountInfoSmoke,
             Self::Flat32MountSyscallSmoke => GuestMode::Flat32MountSyscallSmoke,
             Self::Flat32OpenMountBlockedSmoke => GuestMode::Flat32OpenMountBlockedSmoke,
+            Self::Flat32HomebrewKernelDemo => GuestMode::Flat32HomebrewKernelDemo,
         }
     }
 }

@@ -95,6 +95,7 @@ pub(super) enum GuestMode {
     Flat32MountInfoSmoke,
     Flat32MountSyscallSmoke,
     Flat32OpenMountBlockedSmoke,
+    Flat32HomebrewKernelDemo,
 }
 
 impl GuestMode {
@@ -118,6 +119,7 @@ impl GuestMode {
             Self::Flat32MountInfoSmoke => build_mountinfo_smoke_payload(),
             Self::Flat32MountSyscallSmoke => build_mount_syscall_smoke_payload(),
             Self::Flat32OpenMountBlockedSmoke => build_openmount_blocked_smoke_payload(),
+            Self::Flat32HomebrewKernelDemo => build_homebrew_kernel_demo_payload(),
         }
     }
 
@@ -352,6 +354,78 @@ fn build_gpu_mmio_payload() -> Vec<u8> {
     code.push(0xE9); // out 0xE9, al
     code.push(0xF4); // hlt
     code
+}
+
+fn build_homebrew_kernel_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // Alloc(0x80, 0x10)
+    a.syscall_call_store_result(SYSCALL_OP_ALLOC, 0x80, 0x10, 0x5000);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // CreateThread(entry=0x1111, stack=0x9000) -> handle
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x1111, 0x9000, 0x5004);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // CreateEvent(auto_reset=0) -> handle
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_EVENT, 0, 0, 0x5008);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // SetEvent(handle)
+    a.syscall_set_arg0_from_mem(0x5008);
+    a.syscall_invoke(SYSCALL_OP_SET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // WaitEventPoll(handle) -> 0 (signaled)
+    a.syscall_set_arg0_from_mem(0x5008);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // GetMountFileCount(mount=0) -> 1
+    a.syscall_call_store_result(SYSCALL_OP_GET_MOUNT_FILE_COUNT, 0, 0, 0x5010);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1
+
+    // OpenMountFile(mount=0,file=0) -> handle
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x500C);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // ReadFile(handle, offset=0, len=4) -> "HELL"
+    a.syscall_set_arg0_from_mem(0x500C);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(4);
+    a.syscall_invoke(SYSCALL_OP_READ_FILE);
+    a.syscall_read_result_eax();
+    a.mov_m32_abs_eax(0x5020);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // Close handles (file, event, thread)
+    a.syscall_set_arg0_from_mem(0x500C);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0_from_mem(0x5008);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_set_arg0_from_mem(0x5004);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // ExitThread(0)
+    a.syscall_set_arg0(0);
+    a.syscall_invoke(SYSCALL_OP_EXIT_THREAD);
+    a.hlt();
+    a.into_bytes()
 }
 
 fn build_syscall_smoke_payload() -> Vec<u8> {
