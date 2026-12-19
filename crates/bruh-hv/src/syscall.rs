@@ -103,6 +103,8 @@ pub struct BootInfo {
     pub mount_table_gpa: u64,
     pub mount_count: u64,
     pub mount_entry_size: u64,
+    pub title_id: u64,
+    pub import_count: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -683,11 +685,21 @@ impl KernelState {
                 let field = *args.first().unwrap_or(&0);
                 let v = match field {
                     0 => KERNEL_ABI_VERSION, // runtime version
-                    1 => 0x4252_5548,        // title id stub 'BRUH'
-                    2 => 0x0000_0001,        // local user id stub
-                    3 => 0,                  // profile flags stub
-                    4 => 0,                  // online state: offline
-                    5 => 1,                  // input devices available (stub)
+                    1 => {
+                        if self.boot_info.title_id != 0 {
+                            self.boot_info.title_id
+                        } else {
+                            0x4252_5548 // fallback stub 'BRUH'
+                        }
+                    }
+                    2 => 0x0000_0001, // local user id stub
+                    3 => 0,           // profile flags stub
+                    4 => 0,           // online state: offline
+                    5 => 1,           // input devices available (stub)
+                    6 => self.boot_info.image_base,
+                    7 => self.boot_info.image_size,
+                    8 => self.boot_info.entry,
+                    9 => self.boot_info.import_count,
                     _ => return Err(Error::Unsupported("unknown xam info field")),
                 };
                 Ok(SyscallResult::ok(v))
@@ -1102,6 +1114,8 @@ mod tests {
             mount_table_gpa: 0x6100,
             mount_count: 2,
             mount_entry_size: 64,
+            title_id: 0,
+            import_count: 0,
         };
         assert_eq!(
             k.dispatch(Syscall::GetBootInfo, &[0]).unwrap().value,
@@ -1384,6 +1398,24 @@ fn xam_info_stub_returns_deterministic_values() {
     assert_eq!(k.dispatch(Syscall::GetXamInfo, &[4]).unwrap().value, 0);
     let err = k.dispatch(Syscall::GetXamInfo, &[99]).unwrap_err();
     assert_eq!(err, Error::Unsupported("unknown xam info field"));
+}
+
+#[test]
+fn xam_info_reads_boot_loader_metadata() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    k.boot_info.image_base = 0x7000;
+    k.boot_info.image_size = 0x220;
+    k.boot_info.entry = 0x7200;
+    k.boot_info.title_id = 0x1234_5678;
+    k.boot_info.import_count = 3;
+    assert_eq!(
+        k.dispatch(Syscall::GetXamInfo, &[1]).unwrap().value,
+        0x1234_5678
+    );
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[6]).unwrap().value, 0x7000);
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[7]).unwrap().value, 0x220);
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[8]).unwrap().value, 0x7200);
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[9]).unwrap().value, 3);
 }
 
 #[test]

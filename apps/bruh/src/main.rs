@@ -263,6 +263,11 @@ fn run_xex_homebrew_poc() {
 
     {
         let mut dev = syscall.borrow_mut();
+        dev.kernel.boot_info.image_base = load_addr;
+        dev.kernel.boot_info.image_size = img.image.len() as u64;
+        dev.kernel.boot_info.entry = entry;
+        dev.kernel.boot_info.title_id = 0; // XEX2-POC hat keine echte TitleId
+        dev.kernel.boot_info.import_count = 0; // XEX2-POC hat keine Import-Metadaten
         let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
         let _thread =
             dev.kernel
@@ -582,6 +587,8 @@ fn build_flat32_devices(
             mount_table_gpa: 0x6100,
             mount_count: mounts.len() as u64,
             mount_entry_size: 64,
+            title_id: 0,
+            import_count: 0,
         };
         for (kind, src, tgt, flags) in mounts {
             let mi = bruh_hv::MountInfo {

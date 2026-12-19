@@ -167,7 +167,7 @@ Golden-Frame-Vergleich im CI.
 1. **[x] ABI/SDK-Syscalls:** `MmReserve/MmQueryProtect/SchedNext` (Ops 29-31) in Kernel/Device/Guest-SDK + Tests.
 2. **[x] Kooperatives Scheduling im Machine-Loop:** Yield/ExitThread rotieren Ready-Queue/Current-Thread-Metadaten (kein echter CPU-Register-Switch); sched-demo + WHPX-Golden.
 3. **[x] VFS List/Dir-Surface:** GetMountFileName (chunked) + bestehender Count/Info/Open-by-Index-Flow; Unit-Test + WHPX-Golden (fs-list-demo).
-4. **[ ] XAM/Title-Info aus Boot/Loader:** TitleId/Boot-Metadaten in KernelState speisen (aus Loader/Bootplan), Syscall liefert reale Werte.
+4. **[x] XAM/Title-Info aus Boot/Loader:** BootInfo erweitert (title_id/import_count) + GetXamInfo Felder 6-9; xex-homebrew-poc speist Loader-Metadaten in KernelState.
 5. **[ ] End-to-End-Golden:** Gast nutzt Mm/Sched/VFS/XAM aus einem geladenen XEX2-POC-Image deterministisch auf WHPX.
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
