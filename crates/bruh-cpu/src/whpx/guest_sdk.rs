@@ -277,6 +277,41 @@ impl GuestAsm {
             .syscall_read_status_al()
     }
 
+    /// Invoke mit Arg0/Arg1=0, Status nach AL lesen.
+    pub fn syscall_call0_status(&mut self, op: u32) -> &mut Self {
+        self.syscall_call_status(op, 0, 0)
+    }
+
+    /// Invoke, dann Result(EAX) lesen und in [addr] speichern.
+    pub fn syscall_call_store_result(
+        &mut self,
+        op: u32,
+        arg0: u32,
+        arg1: u32,
+        result_addr: u32,
+    ) -> &mut Self {
+        self.syscall_set_arg0(arg0)
+            .syscall_set_arg1(arg1)
+            .syscall_invoke(op)
+            .syscall_read_result_eax()
+            .mov_m32_abs_eax(result_addr)
+    }
+
+    /// Lädt u32 aus [addr] nach EAX und schreibt ihn als Syscall-Arg0.
+    pub fn syscall_set_arg0_from_mem(&mut self, addr: u32) -> &mut Self {
+        self.mov_eax_m32_abs(addr).out_imm8_eax(SYSCALL_PORT_ARG0)
+    }
+
+    /// Lädt u32 aus [addr] nach EAX und schreibt ihn als Syscall-Arg1.
+    pub fn syscall_set_arg1_from_mem(&mut self, addr: u32) -> &mut Self {
+        self.mov_eax_m32_abs(addr).out_imm8_eax(SYSCALL_PORT_ARG1)
+    }
+
+    /// Gibt AL als 1 Byte auf DebugCon aus.
+    pub fn emit_al(&mut self) -> &mut Self {
+        self.debugcon_emit_al()
+    }
+
     // --- Present/Scanout-MMIO-Helfer ---
 
     pub fn present_set_fb_gpa_lo(&mut self, gpa_lo: u32) -> &mut Self {

@@ -302,3 +302,103 @@ fn golden_openmount_blocked_smoke() {
     // KeyRequired status code for blocked key-required mount
     assert_eq!(debugcon.borrow().bytes, vec![6]);
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_kernel_objects_alloc_event_semaphore_thread() {
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode, guest_sdk::*},
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // Payload: ABI + Alloc + Event + Semaphore + Close + ExitThread.
+    let mut a = GuestAsm::new();
+    // GetAbiVersion -> status + result
+    a.syscall_call0_status(SYSCALL_OP_GET_ABI_VERSION);
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // result low byte (1)
+
+    // Alloc(size=0x100, align=0x10) -> store result
+    a.syscall_call_store_result(SYSCALL_OP_ALLOC, 0x100, 0x10, 0x5000);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CreateEvent(auto_reset=0)
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_EVENT, 0, 0, 0x5004);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // SetEvent(handle)
+    a.syscall_set_arg0_from_mem(0x5004);
+    a.syscall_invoke(SYSCALL_OP_SET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // WaitEventPoll(handle)
+    a.syscall_set_arg0_from_mem(0x5004);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CreateSemaphore(initial=1,max=3)
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_SEMAPHORE, 1, 3, 0x5008);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // WaitSemaphorePoll(handle) -> consumes 1
+    a.syscall_set_arg0_from_mem(0x5008);
+    a.syscall_invoke(SYSCALL_OP_WAIT_SEMAPHORE_POLL);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // ReleaseSemaphore(handle, count=1)
+    a.syscall_set_arg0_from_mem(0x5008);
+    a.syscall_set_arg1(1);
+    a.syscall_invoke(SYSCALL_OP_RELEASE_SEMAPHORE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CloseHandle(event)
+    a.syscall_set_arg0_from_mem(0x5004);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // ExitThread(0x2A)
+    a.syscall_set_arg0(0x2A);
+    a.syscall_invoke(SYSCALL_OP_EXIT_THREAD);
+    a.hlt();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(0x7000, a.bytes()).unwrap();
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let kernel = bruh_hv::KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let syscall = Rc::new(RefCell::new(bruh_hv::SyscallDevice::new(kernel)));
+
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(200_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+
+    // status/getabi, abi_ver_lo, alloc, create_event, set_event, wait_event, create_sem, wait_sem, release_sem, close
+    assert_eq!(debugcon.borrow().bytes, vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(syscall.borrow().kernel.last_exit_code, Some(0x2A));
+    // Alloc sollte den Bump-Heap bewegt haben.
+    assert!(syscall.borrow().kernel.heap.used() >= 0x100);
+}

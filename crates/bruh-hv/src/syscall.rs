@@ -936,4 +936,88 @@ mod tests {
             Error::InvalidHandle
         );
     }
+
+    #[test]
+    fn handle_wird_wiederverwendet() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        let e1 = k.dispatch(Syscall::CreateEvent, &[0]).unwrap().value as u32;
+        k.dispatch(Syscall::CloseHandle, &[e1 as u64]).unwrap();
+        let e2 = k.dispatch(Syscall::CreateEvent, &[0]).unwrap().value as u32;
+        assert_eq!(e1, e2, "freier Slot sollte wiederverwendet werden");
+        assert!(k.objects.get(Handle(e2)).unwrap().as_event().is_ok());
+    }
+
+    #[test]
+    fn wait_event_poll_signalisiert_und_auto_reset() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        let e = k.dispatch(Syscall::CreateEvent, &[1]).unwrap().value as u32; // auto_reset=true
+        // nicht signalisiert
+        let r = k
+            .dispatch(Syscall::WaitEventPoll, &[e as u64])
+            .unwrap()
+            .value;
+        assert_eq!(r, 1);
+        k.dispatch(Syscall::SetEvent, &[e as u64]).unwrap();
+        let r2 = k
+            .dispatch(Syscall::WaitEventPoll, &[e as u64])
+            .unwrap()
+            .value;
+        assert_eq!(r2, 0); // acquired
+        // auto-reset: wieder nicht signalisiert
+        let r3 = k
+            .dispatch(Syscall::WaitEventPoll, &[e as u64])
+            .unwrap()
+            .value;
+        assert_eq!(r3, 1);
+    }
+
+    #[test]
+    fn wait_semaphore_poll_und_release_overflow() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        let s = k.dispatch(Syscall::CreateSemaphore, &[1, 2]).unwrap().value as u32;
+        assert_eq!(
+            k.dispatch(Syscall::WaitSemaphorePoll, &[s as u64])
+                .unwrap()
+                .value,
+            0
+        );
+        // jetzt leer
+        assert_eq!(
+            k.dispatch(Syscall::WaitSemaphorePoll, &[s as u64])
+                .unwrap()
+                .value,
+            1
+        );
+        // release +1 -> count 1
+        let prev = k
+            .dispatch(Syscall::ReleaseSemaphore, &[s as u64, 1])
+            .unwrap()
+            .value;
+        assert_eq!(prev, 0);
+        // release +2 würde max überschreiten (count 1 + 2 > 2)
+        assert!(matches!(
+            k.dispatch(Syscall::ReleaseSemaphore, &[s as u64, 2])
+                .unwrap_err(),
+            Error::OutOfBounds { .. }
+        ));
+    }
+
+    #[test]
+    fn reset_event_und_exit_thread() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        let e = k.dispatch(Syscall::CreateEvent, &[0]).unwrap().value as u32;
+        k.dispatch(Syscall::SetEvent, &[e as u64]).unwrap();
+        k.dispatch(Syscall::ResetEvent, &[e as u64]).unwrap();
+        assert!(
+            !k.objects
+                .get(Handle(e))
+                .unwrap()
+                .as_event()
+                .unwrap()
+                .signaled
+        );
+        let r = k.dispatch(Syscall::ExitThread, &[0x2A]).unwrap();
+        assert_eq!(r.value, 0);
+        assert_eq!(k.last_exit_code, Some(0x2A));
+    }
 }
