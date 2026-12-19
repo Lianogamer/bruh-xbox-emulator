@@ -1,6 +1,7 @@
 //! GPU-Grundlagen. PM4-Format und POC-Semantik sind getrennt.
 //! PM4-Hardware-Opcode-Semantik kommt erst nach verifizierten Quellen.
 
+pub mod dxbc;
 pub mod framebuffer;
 pub mod pm4;
 
