@@ -709,6 +709,9 @@ pub struct Xex2LoadImage {
     pub image_base: u64,
     pub load_addr: u64,
     pub image: Vec<u8>,
+    pub pe_reloc_rva: u32,
+    pub pe_reloc_size: u32,
+    pub pe_format: Option<u16>,
 }
 
 /// Baut eine synthetische, unverschluesselte XEX2-POC-Datei (nur fuer Tests/Demo).
@@ -742,6 +745,95 @@ pub fn make_synthetic_unencrypted_xex2_poc(
     let payload_off = header_size as usize;
     buf[payload_off..payload_off + payload.len()].copy_from_slice(payload);
     buf
+}
+
+/// Wendet PE-Base-Relocations auf ein gemapptes Image an (POC, bounded).
+/// Unterstuetzt ABSOLUTE(0), HIGHLOW(3, PE32), DIR64(10, PE32+).
+pub fn apply_pe_base_relocs(
+    image: &mut [u8],
+    image_base: u64,
+    actual_base: u64,
+    reloc_rva: u32,
+    reloc_size: u32,
+    pe_format: Option<u16>,
+) -> Result<u32> {
+    if image_base == actual_base || reloc_rva == 0 || reloc_size == 0 {
+        return Ok(0);
+    }
+    let delta = actual_base.wrapping_sub(image_base);
+    let mut off = reloc_rva as usize;
+    let end = off.saturating_add(reloc_size as usize).min(image.len());
+    let mut applied: u32 = 0;
+    while off + 8 <= end {
+        let page_rva =
+            read_u32_le(image, off).ok_or(Error::Parse("reloc page rva fehlt"))? as usize;
+        let block_size =
+            read_u32_le(image, off + 4).ok_or(Error::Parse("reloc block size fehlt"))? as usize;
+        if block_size < 8 || off + block_size > end {
+            break;
+        }
+        let entries = (block_size - 8) / 2;
+        for i in 0..entries {
+            let eoff = off + 8 + i * 2;
+            let entry = read_u16_le(image, eoff).ok_or(Error::Parse("reloc entry fehlt"))?;
+            let typ = (entry >> 12) & 0xF;
+            let delta_off = (entry & 0x0FFF) as usize;
+            let target = page_rva.saturating_add(delta_off);
+            match typ {
+                0 => {} // ABSOLUTE
+                3 => {
+                    if pe_format != Some(0x10b) && pe_format.is_some() {
+                        return Err(Error::Unsupported("HIGHLOW reloc nur fuer PE32"));
+                    }
+                    if target + 4 > image.len() {
+                        return Err(Error::OutOfBounds {
+                            addr: target as u64,
+                            len: 4,
+                        });
+                    }
+                    let v = read_u32_le(image, target).ok_or(Error::Parse("reloc target fehlt"))?;
+                    let patched = (v as u64).wrapping_add(delta) as u32;
+                    image[target..target + 4].copy_from_slice(&patched.to_le_bytes());
+                    applied += 1;
+                }
+                10 => {
+                    if pe_format != Some(0x20b) && pe_format.is_some() {
+                        return Err(Error::Unsupported("DIR64 reloc nur fuer PE32+"));
+                    }
+                    if target + 8 > image.len() {
+                        return Err(Error::OutOfBounds {
+                            addr: target as u64,
+                            len: 8,
+                        });
+                    }
+                    let v = read_u64_le(image, target).ok_or(Error::Parse("reloc target fehlt"))?;
+                    let patched = v.wrapping_add(delta);
+                    image[target..target + 8].copy_from_slice(&patched.to_le_bytes());
+                    applied += 1;
+                }
+                _ => return Err(Error::Unsupported("unbekannter PE reloc type")),
+            }
+            if applied > 65536 {
+                return Err(Error::Unsupported("zu viele PE relocs"));
+            }
+        }
+        off += block_size;
+    }
+    Ok(applied)
+}
+
+/// Wendet (falls vorhanden) PE-Base-Relocs fuer die gewaehlte Load-Adresse an.
+pub fn relocate_xex2_poc_image(img: &Xex2LoadImage, load_addr: u64) -> Result<(Vec<u8>, u32)> {
+    let mut image = img.image.clone();
+    let applied = apply_pe_base_relocs(
+        &mut image,
+        img.image_base,
+        load_addr,
+        img.pe_reloc_rva,
+        img.pe_reloc_size,
+        img.pe_format,
+    )?;
+    Ok((image, applied))
 }
 
 /// Berechnet eine deterministische Gast-Abbildung fuer den synthetischen POC-Pfad.
@@ -806,6 +898,8 @@ struct PeImagePlan {
     image_base: u64,
     entry_rva: u32,
     size_of_image: u32,
+    reloc_rva: u32,
+    reloc_size: u32,
     sections: Vec<PeSectionMap>,
 }
 
@@ -814,8 +908,7 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
         return Err(Error::Parse("PE signature fehlt"));
     }
     let coff = pe_off + 4;
-    let machine = read_u16_le(bytes, coff).ok_or(Error::Parse("PE machine fehlt"))?;
-    let _ = machine;
+    let _machine = read_u16_le(bytes, coff).ok_or(Error::Parse("PE machine fehlt"))?;
     let num_sections =
         read_u16_le(bytes, coff + 2).ok_or(Error::Parse("PE section count fehlt"))? as usize;
     let opt_size =
@@ -828,7 +921,7 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
         });
     }
     let magic = read_u16_le(bytes, opt).ok_or(Error::Parse("PE optional magic fehlt"))?;
-    let (image_base, entry_rva, size_of_image, after_magic) = match magic {
+    let (image_base, entry_rva, size_of_image, data_dirs_off) = match magic {
         0x10b => {
             let entry = read_u32_le(bytes, opt + 16).ok_or(Error::Parse("PE32 entry fehlt"))?;
             let ib =
@@ -849,10 +942,10 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
     if size_of_image == 0 || size_of_image as usize > 16 * 1024 * 1024 {
         return Err(Error::Unsupported("PE size_of_image ungueltig/zu gross"));
     }
-    let sections_off = after_magic;
-    // section table starts at opt + opt_size in normal PE; be tolerant by using opt+opt_size.
+    let reloc_rva = read_u32_le(bytes, data_dirs_off + 5 * 8).unwrap_or(0);
+    let reloc_size = read_u32_le(bytes, data_dirs_off + 5 * 8 + 4).unwrap_or(0);
+
     let sect_table = opt + opt_size;
-    let _ = sections_off;
     let mut sections = Vec::new();
     for i in 0..num_sections {
         let off = sect_table + i * 40;
@@ -881,11 +974,13 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
         image_base,
         entry_rva,
         size_of_image,
+        reloc_rva,
+        reloc_size,
         sections,
     })
 }
 
-fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(u64, u64, Vec<u8>)> {
+fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(PeImagePlan, Vec<u8>)> {
     let plan = parse_pe_image_plan(bytes, pe_off)?;
     let mut image = vec![0u8; plan.size_of_image as usize];
     let header_copy = plan
@@ -929,11 +1024,7 @@ fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(u64, u64, Vec<u8>)> {
         }
         image[dst..dst + copy].copy_from_slice(&bytes[src..src + copy]);
     }
-    let entry = plan
-        .image_base
-        .checked_add(plan.entry_rva as u64)
-        .ok_or(Error::Parse("PE entry overflow"))?;
-    Ok((entry, plan.image_base, image))
+    Ok((plan, image))
 }
 
 pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
@@ -981,14 +1072,29 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
     // Wenn pe_data_offset auf plain PE zeigt: Section-Mapping (unverschluesselt, POC).
     let pe_off = header.pe_data_offset as usize;
     if bytes.get(pe_off..pe_off + 4) == Some(b"PE\0\0") {
-        let (pe_entry, pe_base, image) = map_pe_image(bytes, pe_off)?;
+        let (plan, image) = map_pe_image(bytes, pe_off)?;
+        let pe_entry = plan
+            .image_base
+            .checked_add(plan.entry_rva as u64)
+            .ok_or(Error::Parse("PE entry overflow"))?;
         let entry = if pe_entry != 0 { pe_entry } else { entry };
-        let image_base = if pe_base != 0 { pe_base } else { image_base };
+        let image_base = if plan.image_base != 0 {
+            plan.image_base
+        } else {
+            image_base
+        };
+        let pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
+            Some(b) => u16::from_le_bytes([b[0], b[1]]),
+            None => 0,
+        });
         return Ok(Xex2LoadImage {
             entry,
             image_base,
             load_addr: image_base,
             image,
+            pe_reloc_rva: plan.reloc_rva,
+            pe_reloc_size: plan.reloc_size,
+            pe_format,
         });
     }
 
@@ -1001,6 +1107,9 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
         image_base,
         load_addr: image_base,
         image,
+        pe_reloc_rva: 0,
+        pe_reloc_size: 0,
+        pe_format: None,
     })
 }
 
@@ -1830,6 +1939,9 @@ mod tests {
             image_base: 0x1000,
             load_addr: 0x1000,
             image: vec![0u8; 0x300],
+            pe_reloc_rva: 0,
+            pe_reloc_size: 0,
+            pe_format: None,
         };
         let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
         assert_eq!(load, 0x1000);
@@ -1843,6 +1955,9 @@ mod tests {
             image_base: 0x0010_0000,
             load_addr: 0x0010_0000,
             image: vec![0u8; 0x100],
+            pe_reloc_rva: 0,
+            pe_reloc_size: 0,
+            pe_format: None,
         };
         let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
         assert_eq!(load, 0x7000);
@@ -1856,6 +1971,9 @@ mod tests {
             image_base: 0x1000,
             load_addr: 0x1000,
             image: vec![0u8; 0x100],
+            pe_reloc_rva: 0,
+            pe_reloc_size: 0,
+            pe_format: None,
         };
         let err = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap_err();
         assert_eq!(
@@ -1936,5 +2054,82 @@ mod tests {
         assert_eq!(res[1].status, "stub");
         assert_eq!(res[2].status, "unknown");
         assert!(res[0].name.contains("xboxkrnl"));
+    }
+
+    #[test]
+    fn pe_base_reloc_highlow_patches_image() {
+        // PE32 with one DWORD at RVA 0x1000 pointing to image_base+0x1000.
+        // .reloc points to that DWORD (HIGHLOW).
+        let image_base: u32 = 0x0040_0000;
+        let mut pe = vec![0u8; 0x600];
+        pe[0..4].copy_from_slice(b"PE\0\0");
+        pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes()); // i386
+        pe[6..8].copy_from_slice(&2u16.to_le_bytes()); // 2 sections
+        pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+        pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+        let opt = 24;
+        pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+        pe[opt + 16..opt + 20].copy_from_slice(&0x1000u32.to_le_bytes()); // entry rva
+        pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+        pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes()); // section align
+        pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes()); // file align
+        pe[opt + 56..opt + 60].copy_from_slice(&0x3000u32.to_le_bytes()); // size_of_image
+        pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes()); // headers size
+        // data dir 5 (base reloc) at opt+96 + 5*8
+        let dd5 = opt + 96 + 5 * 8;
+        pe[dd5..dd5 + 4].copy_from_slice(&0x2000u32.to_le_bytes()); // reloc rva
+        pe[dd5 + 4..dd5 + 8].copy_from_slice(&0x0Cu32.to_le_bytes()); // reloc size
+
+        // .text section
+        let sh = opt + 224;
+        pe[sh..sh + 8].copy_from_slice(b".text\0\0\0");
+        pe[sh + 8..sh + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh + 12..sh + 16].copy_from_slice(&0x1000u32.to_le_bytes()); // va
+        pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes()); // raw size
+        pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes()); // raw ptr
+        // .reloc section
+        let sh2 = sh + 40;
+        pe[sh2..sh2 + 8].copy_from_slice(b".reloc\0\0");
+        pe[sh2 + 8..sh2 + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh2 + 12..sh2 + 16].copy_from_slice(&0x2000u32.to_le_bytes()); // va
+        pe[sh2 + 16..sh2 + 20].copy_from_slice(&0x200u32.to_le_bytes()); // raw size
+        pe[sh2 + 20..sh2 + 24].copy_from_slice(&0x400u32.to_le_bytes()); // raw ptr
+
+        // .text contains pointer at RVA 0x1000
+        let text_off = 0x200usize;
+        let ptr = (image_base as u32 + 0x1000).to_le_bytes();
+        pe[text_off..text_off + 4].copy_from_slice(&ptr);
+
+        // .reloc block: page RVA 0x1000, block size 0x0C, one HIGHLOW entry for offset 0x000
+        let reloc_off = 0x400usize;
+        pe[reloc_off..reloc_off + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[reloc_off + 4..reloc_off + 8].copy_from_slice(&0x0Cu32.to_le_bytes());
+        let entry: u16 = (3u16 << 12) | 0x000; // HIGHLOW, offset 0
+        pe[reloc_off + 8..reloc_off + 10].copy_from_slice(&entry.to_le_bytes());
+        // padding entry ABSOLUTE
+        pe[reloc_off + 10..reloc_off + 12].copy_from_slice(&0u16.to_le_bytes());
+
+        // wrap in XEX2
+        let pe_off: u32 = 0x200;
+        let mut xex = vec![0u8; pe_off as usize + pe.len()];
+        xex[0..4].copy_from_slice(b"XEX2");
+        xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+        xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+        xex[0x14..0x18].copy_from_slice(&2u32.to_be_bytes());
+        let k1 = (0x0101u32 << 8) | 0x01;
+        xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+        let k2 = (0x0102u32 << 8) | 0x01;
+        xex[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        xex[0x24..0x28].copy_from_slice(&image_base.to_be_bytes());
+        xex[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+        xex[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+        xex[pe_off as usize..].copy_from_slice(&pe);
+
+        let img = load_unencrypted_xex2_poc(&xex).unwrap();
+        let (patched, count) = relocate_xex2_poc_image(&img, 0x0050_0000).unwrap();
+        assert_eq!(count, 1);
+        let v = u32::from_le_bytes(patched[0x1000..0x1004].try_into().unwrap());
+        assert_eq!(v, 0x0050_1000);
     }
 }

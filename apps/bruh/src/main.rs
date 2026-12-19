@@ -235,6 +235,13 @@ fn run_xex_homebrew_poc() {
             return;
         }
     };
+    let (image, reloc_count) = match bruh_loader::relocate_xex2_poc_image(&img, load_addr) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("XEX2-POC-Relocfehler: {e}");
+            return;
+        }
+    };
 
     let mut cpu = match WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32Mmio) {
         Ok(cpu) => cpu,
@@ -244,7 +251,7 @@ fn run_xex_homebrew_poc() {
         }
     };
     cpu.set_auto_handle(false);
-    if let Err(err) = cpu.write_guest(load_addr, &img.image) {
+    if let Err(err) = cpu.write_guest(load_addr, &image) {
         eprintln!("XEX2-POC Image-Write fehlgeschlagen: {err}");
         return;
     }
@@ -254,7 +261,7 @@ fn run_xex_homebrew_poc() {
     }
 
     let mounts = default_run_mounts();
-    let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, img.image.len() as u64, entry);
+    let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, image.len() as u64, entry);
     let debugcon = devs.debugcon;
     let present = devs.present;
     let gpu_mmio = devs.gpu_mmio;
@@ -264,7 +271,7 @@ fn run_xex_homebrew_poc() {
     {
         let mut dev = syscall.borrow_mut();
         dev.kernel.boot_info.image_base = load_addr;
-        dev.kernel.boot_info.image_size = img.image.len() as u64;
+        dev.kernel.boot_info.image_size = image.len() as u64;
         dev.kernel.boot_info.entry = entry;
         dev.kernel.boot_info.title_id = 0; // XEX2-POC hat keine echte TitleId
         dev.kernel.boot_info.import_count = 0; // XEX2-POC hat keine Import-Metadaten
@@ -296,8 +303,9 @@ fn run_xex_homebrew_poc() {
     let bytes = debugcon.borrow().bytes.clone();
     let text = String::from_utf8_lossy(&bytes).to_string();
     println!(
-        "xex2-poc: load_addr=0x{load_addr:x} entry=0x{entry:x} image_size={}",
-        img.image.len()
+        "xex2-poc: load_addr=0x{load_addr:x} entry=0x{entry:x} image_size={} relocs={}",
+        image.len(),
+        reloc_count
     );
     println!("debugcon bytes: {:?}", bytes);
     println!("debugcon text: {}", text.escape_debug());

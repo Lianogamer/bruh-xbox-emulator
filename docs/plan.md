@@ -177,6 +177,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] VFS Read-Golden über XEX2-geladenen Gast:** `golden_xex2_vfs_read_end_to_end` (synthetischer XEX2-POC liest gemountete Host-Datei via Syscalls).
 5. **[x] End-to-End:** `golden_xex2_plain_pe_import_stub_end_to_end` (plain-PE XEX2 mapped + import-stub resolver + Start bis Debugcon).
 
+**Nächster 5er-Block (Loader/Kernel-POC, in Arbeit):**
+1. **[x] PE-Relocation-POC:** HIGHLOW/DIR64 Base-Relocs (bounded) + `relocate_xex2_poc_image` + Test; xex-homebrew-poc wendet Relocs an.
+2. **[ ] Import-Thunk-Tabelle als Stub-Log/Dispatch-Metadaten:** Import-Namen/Tabelle als Metadaten protokollieren (kein Link/Patch).
+3. **[ ] Syscall/Kernel-Dispatch-Tracing pro Thread-ID:** Trace-Events mit current_thread-Handle.
+4. **[ ] XEX2+Mount+FileRead+XAM in einem Gast-Demo-Flow:** kombinierter POC-Gast.
+5. **[ ] Golden für PE-mapped XEX2 + VFS + XAM:** kombinierter WHPX-Golden.
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.
