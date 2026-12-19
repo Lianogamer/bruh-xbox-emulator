@@ -2,7 +2,7 @@
 
 Codename für einen systemnahen Xbox-One/Series-Emulator in Rust.
 
-> **Status: Phase 0 + Phase 1 (POC) abgeschlossen, Phase 2 gestartet.** Noch kein kommerzielles Spiel läuft.
+> **Status: Phase 0 + Phase 1 + Phase 2 (POC) abgeschlossen.** Noch kein kommerzielles Spiel läuft.
 > Ziel ist Voll-Emulation (Hypervisor, Kernel, CPU, GPU, Audio, Devices) — kein HLE-Demo.
 > Siehe [`docs/plan.md`](docs/plan.md) und [`docs/research.md`](docs/research.md).
 

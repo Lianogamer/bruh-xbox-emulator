@@ -229,7 +229,36 @@ fn run_guest(name: &str) {
     cpu.set_auto_handle(false);
 
     // BootInfo v2 (POC) + Default-Mount-Tabelle (vereinheitlichter Run-Pfad).
-    let mounts = default_run_mounts();
+    let demo_dir = std::env::temp_dir().join("bruh_homebrew_kernel_demo_cli");
+    let mut owned_mounts: Vec<(String, String, String, u16)> = Vec::new();
+    let mounts: Vec<(&str, &str, &str, u16)> = if matches!(
+        mode,
+        bruh_cpu::whpx::WhpxGuestMode::Flat32HomebrewKernelDemo
+    ) {
+        let _ = std::fs::create_dir_all(&demo_dir);
+        let _ = std::fs::write(demo_dir.join("hello.txt"), b"HELLO");
+        owned_mounts.push((
+            "host-dir".to_string(),
+            demo_dir.to_string_lossy().to_string(),
+            "/host".to_string(),
+            1,
+        ));
+        owned_mounts.push((
+            "host-file".to_string(),
+            "<guest>".to_string(),
+            "/homebrew/image".to_string(),
+            1,
+        ));
+        owned_mounts
+            .iter()
+            .map(|(a, b, c, d)| (a.as_str(), b.as_str(), c.as_str(), *d))
+            .collect()
+    } else {
+        default_run_mounts()
+            .iter()
+            .map(|(a, b, c, d)| (*a, *b, *c, *d))
+            .collect()
+    };
     let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
     let debug = devs.debug;
     let debugcon = devs.debugcon;
@@ -351,7 +380,36 @@ fn run_gdb(guest: &str, addr: &str) {
     cpu.set_auto_handle(false);
 
     // BootInfo v2 (POC) + Default-Mount-Tabelle (vereinheitlichter Run-Pfad).
-    let mounts = default_run_mounts();
+    let demo_dir = std::env::temp_dir().join("bruh_homebrew_kernel_demo_cli");
+    let mut owned_mounts: Vec<(String, String, String, u16)> = Vec::new();
+    let mounts: Vec<(&str, &str, &str, u16)> = if matches!(
+        mode,
+        bruh_cpu::whpx::WhpxGuestMode::Flat32HomebrewKernelDemo
+    ) {
+        let _ = std::fs::create_dir_all(&demo_dir);
+        let _ = std::fs::write(demo_dir.join("hello.txt"), b"HELLO");
+        owned_mounts.push((
+            "host-dir".to_string(),
+            demo_dir.to_string_lossy().to_string(),
+            "/host".to_string(),
+            1,
+        ));
+        owned_mounts.push((
+            "host-file".to_string(),
+            "<guest>".to_string(),
+            "/homebrew/image".to_string(),
+            1,
+        ));
+        owned_mounts
+            .iter()
+            .map(|(a, b, c, d)| (a.as_str(), b.as_str(), c.as_str(), *d))
+            .collect()
+    } else {
+        default_run_mounts()
+            .iter()
+            .map(|(a, b, c, d)| (*a, *b, *c, *d))
+            .collect()
+    };
     let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
     let debug = devs.debug;
     let debugcon = devs.debugcon;

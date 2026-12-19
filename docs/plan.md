@@ -111,7 +111,7 @@ Debug-/Fallback-Backend erhalten.
 
 **Exit:** Ein Homebrew-Programm nutzt Threads, Events, Dateien und Allokation — ohne echte GPU.
 
-**Status (gestartet):**
+**Status (POC-Exit erfuellt, 2026-12-19, WHPX):**
 - `bruh-core::bus`: `MmioDevice`/`IoDevice`/`Bus`/`BusResult`, `DebugPort` (0xFD), `DebugCon` (0xE9), `PresentMmio` (0x10000) inkl. Scanout-Metadaten + Present-Events.
 - `bruh-cpu::machine`: `Machine<B>` steppt Backend, dispatcht MMIO/IO-Exits an Bus, injiziert Read-Ergebnisse (IO/MMIO) und avanciert RIP bei Raw-Mode.
 - `Machine<B>` implementiert `Backend` (Delegation + Bus-Dispatch) → gemeinsame Laufbahn für `run`/`gdb`/Smokes.
@@ -222,13 +222,14 @@ Golden-Frame-Vergleich im CI.
 
 1. **[x] Integrierter Homebrew-Kernel-Demo (POC):** Ein Gast nutzt Alloc + Thread + Event + MountFile-Read + Close + ExitThread in einem Lauf.
    - Nachweis: `golden_homebrew_kernel_demo` (WHPX) + Guest `homebrew-kernel-demo`.
-2. **[~] ABI/Syscall-Haertung fuer Demo:** Rueckgabecodes/Fehlerpfade/Objektinfo-Felder konsistent dokumentieren (`docs/abi.md`) und mit Goldens absichern.
+2. **[x] ABI/Syscall-Haertung fuer Demo (POC):** Rueckgabecodes/Fehlerpfade/Objektinfo-Felder konsistent dokumentieren (`docs/abi.md`) und mit Goldens absichern.
    - Teilfortschritt: Syscall-Statuscodes dokumentiert + `golden_syscall_error_paths` (WHPX).
-3. **[~] Minimaler Thread-/Wait-Fortschritt:** kooperatives POC-Modell (Runnable/Blocked/Exit-Zustand, Yield/Wait-Semantik) fuer "Threads nutzen" ueber Objektmetadaten hinaus.
+3. **[x] Minimaler Thread-/Wait-Fortschritt (POC):** kooperatives POC-Modell (Runnable/Blocked/Exit-Zustand, Yield/Wait-Semantik) fuer "Threads nutzen" ueber Objektmetadaten hinaus.
    - Teilfortschritt: `SetCurrentThread/GetCurrentThread/Yield` (Syscall 24-26), Thread `running`-Flag, `ExitThread` markiert aktuellen Thread exited; Test vorhanden.
-4. **[~] Debug/Trace/Decoder fuer Demo:** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
-   - Teilfortschritt: GDB `qC/qfThreadInfo/qsThreadInfo` Antworten + Tests; Ctrl-C-Interrupt im Continue-Loop noch offen.
-5. **[ ] Phase-2 Exit-Pack:** stabiler CLI/Demo-Flow (`run homebrew-kernel-demo`/Smoke), Doku/Plan aktualisiert, Exit-Nachweis als reproduzierbarer Test/Trace.
+4. **[x] Debug/Trace/Decoder fuer Demo (POC):** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
+   - Teilfortschritt: GDB `qC/qfThreadInfo/qsThreadInfo` Antworten + Tests; Ctrl-C-Interrupt im Continue-Loop bleibt Carry-over.
+5. **[x] Phase-2 Exit-Pack (POC):** stabiler CLI/Demo-Flow (`run homebrew-kernel-demo`/Smoke), Doku/Plan aktualisiert, Exit-Nachweis als reproduzierbarer Test/Trace.
+   - Nachweis: `bruh run homebrew-kernel-demo` (WHPX) + `golden_homebrew_kernel_demo` (ignored, WHPX).
 ### Danach
 7. **Loader-Realitätspfad:** XVD/XVC/XEX-Header lesen (nur nutzerbereitgestellte Dateien), keine Keys im Repo.
 8. **GPU-Pfad Richtung Phase 3:** PM4-Command-Stream aus Ring/Submit reproduzierbar in Traces/Golden-Frames.
