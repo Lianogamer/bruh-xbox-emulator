@@ -98,6 +98,7 @@ pub(super) enum GuestMode {
     Flat32HomebrewKernelDemo,
     Flat32Phase5Demo,
     Flat32SchedDemo,
+    Flat32VfsListDemo,
 }
 
 impl GuestMode {
@@ -124,6 +125,7 @@ impl GuestMode {
             Self::Flat32HomebrewKernelDemo => build_homebrew_kernel_demo_payload(),
             Self::Flat32Phase5Demo => build_phase5_demo_payload(),
             Self::Flat32SchedDemo => build_sched_demo_payload(),
+            Self::Flat32VfsListDemo => build_vfs_list_demo_payload(),
         }
     }
 
@@ -841,6 +843,67 @@ fn build_sched_demo_payload() -> Vec<u8> {
     a.debugcon_emit_al(); // status 0
     a.syscall_read_result_eax();
     a.debugcon_emit_al(); // h1
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_vfs_list_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // GetMountCount -> status, result
+    a.syscall_call0_status(SYSCALL_OP_GET_MOUNT_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetMountFileCount(mount=0)
+    a.syscall_call_status(SYSCALL_OP_GET_MOUNT_FILE_COUNT, 0, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetMountFileInfo(mount=0,file=0,field=0=size)
+    a.syscall_set_arg0(0);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(0);
+    a.syscall_invoke(SYSCALL_OP_GET_MOUNT_FILE_INFO);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetMountFileInfo(mount=0,file=0,field=1=name_len)
+    a.syscall_set_arg0(0);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(1);
+    a.syscall_invoke(SYSCALL_OP_GET_MOUNT_FILE_INFO);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // OpenMountFile(mount=0,file=0) -> store handle
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8100);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // GetFileStat(handle)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_FILE_STAT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // low byte of size
+
+    // CloseHandle(handle)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
 
     a.hlt();
     a.bytes().to_vec()

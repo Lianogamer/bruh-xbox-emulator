@@ -864,3 +864,70 @@ fn golden_sched_cooperative_metadata_switch() {
         vec![0, 1, 0, 2, 0, 0, 0, 2, 0, 2, 0, 1, 0, 1]
     );
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_vfs_mount_list_and_open_by_index() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend};
+    use bruh_hv::syscall::MountFileInfo;
+    use bruh_hv::{GuestVirt, KernelState, MountInfo, SyscallDevice, VfsMountObject};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut cpu =
+        WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32VfsListDemo).unwrap();
+    cpu.set_auto_handle(false);
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let tmp_dir = std::env::temp_dir().join("bruh_vfs_list_demo_dir");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp = tmp_dir.join("hello.txt");
+    std::fs::write(&tmp, b"hello").unwrap();
+    let mi = MountInfo {
+        kind: "host-dir".into(),
+        source: tmp_dir.to_string_lossy().into_owned(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    };
+    k.mounts.push(mi.clone());
+    let h = k
+        .objects
+        .insert(bruh_hv::KernelObject::VfsMount(VfsMountObject {
+            kind: mi.kind,
+            source: mi.source,
+            target: mi.target,
+            read_only: mi.read_only,
+            requires_key: mi.requires_key,
+        }));
+    k.mount_handles.push(h);
+    k.mount_files.push(vec![MountFileInfo {
+        name: "hello.txt".into(),
+        host_path: tmp.to_string_lossy().into_owned(),
+        size: 5,
+    }]);
+
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // GetMountCount(status,res)=0,1
+    // GetMountFileCount(status,res)=0,1
+    // GetMountFileInfo size(status,res)=0,5
+    // GetMountFileInfo namelen(status,res)=0,9
+    // OpenMountFile status=0
+    // GetFileStat status=0, size_lowbyte=5
+    // CloseHandle status=0
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 1, 0, 1, 0, 5, 0, 9, 0, 0, 5, 0]
+    );
+}

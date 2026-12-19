@@ -45,6 +45,7 @@ pub enum SyscallOp {
     MmQueryProtect = 30,
     SchedNext = 31,
     SchedEnqueue = 32,
+    GetMountFileName = 33,
 }
 
 impl SyscallOp {
@@ -83,6 +84,7 @@ impl SyscallOp {
             30 => Self::MmQueryProtect,
             31 => Self::SchedNext,
             32 => Self::SchedEnqueue,
+            33 => Self::GetMountFileName,
             _ => return None,
         })
     }
@@ -123,6 +125,7 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::MmQueryProtect => Syscall::MmQueryProtect,
         SyscallOp::SchedNext => Syscall::SchedNext,
         SyscallOp::SchedEnqueue => Syscall::SchedEnqueue,
+        SyscallOp::GetMountFileName => Syscall::GetMountFileName,
     }
 }
 

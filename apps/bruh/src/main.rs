@@ -782,6 +782,7 @@ fn parse_whpx_guest_mode(name: &str) -> Option<bruh_cpu::whpx::WhpxGuestMode> {
         "homebrew-kernel-demo" => WhpxGuestMode::Flat32HomebrewKernelDemo,
         "phase5-demo" => WhpxGuestMode::Flat32Phase5Demo,
         "sched-demo" => WhpxGuestMode::Flat32SchedDemo,
+        "vfs-list-demo" => WhpxGuestMode::Flat32VfsListDemo,
         "kernel-hello" => WhpxGuestMode::Flat32KernelHello,
         "gpu-mmio" => WhpxGuestMode::Flat32GpuMmio,
         "bootinfo-smoke" => WhpxGuestMode::Flat32BootInfoSmoke,

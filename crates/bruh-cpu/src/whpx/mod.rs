@@ -105,6 +105,8 @@ pub enum WhpxGuestMode {
     Flat32Phase5Demo,
     /// Kooperatives Scheduling-Metadaten-Demo (Yield/SchedNext/GetCurrentThread).
     Flat32SchedDemo,
+    /// VFS-Listing/Open-by-index Demo.
+    Flat32VfsListDemo,
 }
 
 impl WhpxGuestMode {
@@ -131,6 +133,7 @@ impl WhpxGuestMode {
             Self::Flat32HomebrewKernelDemo => GuestMode::Flat32HomebrewKernelDemo,
             Self::Flat32Phase5Demo => GuestMode::Flat32Phase5Demo,
             Self::Flat32SchedDemo => GuestMode::Flat32SchedDemo,
+            Self::Flat32VfsListDemo => GuestMode::Flat32VfsListDemo,
         }
     }
 }

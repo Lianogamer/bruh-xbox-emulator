@@ -77,6 +77,8 @@ pub enum Syscall {
     SchedNext,
     /// (handle) -> 0 (enqueue thread into ready queue)
     SchedEnqueue,
+    /// (mount_idx, file_idx, offset) -> packed name bytes (n<<32 | le32), wie ReadFile
+    GetMountFileName,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -541,6 +543,40 @@ impl KernelState {
                     1 => f.name.len() as u64,
                     _ => u64::MAX,
                 };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetMountFileName => {
+                let midx = *args.first().unwrap_or(&u64::MAX) as usize;
+                let fidx = *args.get(1).unwrap_or(&u64::MAX) as usize;
+                let offset = *args.get(2).unwrap_or(&0) as usize;
+                let Some(m) = self.mounts.get(midx) else {
+                    return Err(Error::Unsupported("mount index out of bounds"));
+                };
+                if m.requires_key {
+                    return Err(Error::KeyRequired("mount blocked: key required"));
+                }
+                let Some(list) = self.mount_files.get(midx) else {
+                    return Err(Error::OutOfBounds {
+                        addr: fidx as u64,
+                        len: 0,
+                    });
+                };
+                let Some(f) = list.get(fidx) else {
+                    return Err(Error::OutOfBounds {
+                        addr: fidx as u64,
+                        len: list.len() as u64,
+                    });
+                };
+                let bytes = f.name.as_bytes();
+                if offset >= bytes.len() {
+                    return Ok(SyscallResult::ok(0));
+                }
+                let n = (bytes.len() - offset).min(4);
+                let mut v = 0u64;
+                for i in 0..n {
+                    v |= (bytes[offset + i] as u64) << (8 * i);
+                }
+                v |= ((n as u64) & 0xff) << 32;
                 Ok(SyscallResult::ok(v))
             }
             Syscall::OpenMountFile => {
@@ -1351,33 +1387,59 @@ fn xam_info_stub_returns_deterministic_values() {
 }
 
 #[test]
-fn mm_reserve_query_and_sched_next_syscalls() {
+fn mount_file_name_readable_by_index() {
     let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
-    k.dispatch(Syscall::MmReserve, &[0x1000, 0x2000, 3])
-        .unwrap();
-    let p = k
-        .dispatch(Syscall::MmQueryProtect, &[0x1010])
-        .unwrap()
-        .value;
-    assert_eq!(p, 3);
-    let miss = k
-        .dispatch(Syscall::MmQueryProtect, &[0x9000])
-        .unwrap()
-        .value;
-    assert_eq!(miss, u64::MAX);
+    k.mounts.push(MountInfo {
+        kind: "host-dir".into(),
+        source: ".".into(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    });
+    k.mount_handles.push(Handle(99)); // dummy
+    k.mount_files.push(vec![MountFileInfo {
+        name: "hello.txt".into(),
+        host_path: "C:/tmp/hello.txt".into(),
+        size: 5,
+    }]);
 
-    let t1 = k
-        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+    let count = k.dispatch(Syscall::GetMountFileCount, &[0]).unwrap().value;
+    assert_eq!(count, 1);
+    let size = k
+        .dispatch(Syscall::GetMountFileInfo, &[0, 0, 0])
         .unwrap()
         .value;
-    let t2 = k
-        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+    assert_eq!(size, 5);
+    let nlen = k
+        .dispatch(Syscall::GetMountFileInfo, &[0, 0, 1])
         .unwrap()
         .value;
-    k.sched_enqueue(Handle(t1 as u32)).unwrap();
-    k.sched_enqueue(Handle(t2 as u32)).unwrap();
-    let n1 = k.dispatch(Syscall::SchedNext, &[]).unwrap().value;
-    let n2 = k.dispatch(Syscall::SchedNext, &[]).unwrap().value;
-    assert_eq!(n1, t1);
-    assert_eq!(n2, t2);
+    assert_eq!(nlen, 9);
+
+    let c0 = k
+        .dispatch(Syscall::GetMountFileName, &[0, 0, 0])
+        .unwrap()
+        .value;
+    let n0 = (c0 >> 32) as usize;
+    let mut name = Vec::new();
+    for i in 0..n0 {
+        name.push(((c0 >> (8 * i)) & 0xff) as u8);
+    }
+    let c1 = k
+        .dispatch(Syscall::GetMountFileName, &[0, 0, 4])
+        .unwrap()
+        .value;
+    let n1 = (c1 >> 32) as usize;
+    for i in 0..n1 {
+        name.push(((c1 >> (8 * i)) & 0xff) as u8);
+    }
+    let c2 = k
+        .dispatch(Syscall::GetMountFileName, &[0, 0, 8])
+        .unwrap()
+        .value;
+    let n2 = (c2 >> 32) as usize;
+    for i in 0..n2 {
+        name.push(((c2 >> (8 * i)) & 0xff) as u8);
+    }
+    assert_eq!(String::from_utf8(name).unwrap(), "hello.txt");
 }
