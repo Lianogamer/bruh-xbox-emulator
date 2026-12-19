@@ -96,6 +96,7 @@ pub(super) enum GuestMode {
     Flat32MountSyscallSmoke,
     Flat32OpenMountBlockedSmoke,
     Flat32HomebrewKernelDemo,
+    Flat32Phase5Demo,
 }
 
 impl GuestMode {
@@ -120,6 +121,7 @@ impl GuestMode {
             Self::Flat32MountSyscallSmoke => build_mount_syscall_smoke_payload(),
             Self::Flat32OpenMountBlockedSmoke => build_openmount_blocked_smoke_payload(),
             Self::Flat32HomebrewKernelDemo => build_homebrew_kernel_demo_payload(),
+            Self::Flat32Phase5Demo => build_phase5_demo_payload(),
         }
     }
 
@@ -724,4 +726,62 @@ mod tests {
             .hlt();
         assert_eq!(arg.bytes(), PAYLOAD_FLAT32_DEBUGCALL_ARG);
     }
+}
+
+fn build_phase5_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // XAM: title id stub (field 1) -> status 0, low byte of result 0x48 ('H')
+    a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // Alloc(0x80, align 0x10) -> status 0
+    a.syscall_call_status(SYSCALL_OP_ALLOC, 0x80, 0x10);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // CreateEvent(auto_reset=1) store handle at 0x8100
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_EVENT, 1, 0, 0x8100);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // SetEvent(handle)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_SET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // WaitEventPoll(handle) -> status 0, result 0
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetMountCount() -> status 0, result 0 (no mounts in this demo)
+    a.syscall_call0_status(SYSCALL_OP_GET_MOUNT_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // XAM: user id stub (field 2) -> status 0, result 1
+    a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 2, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // Yield -> status 0
+    a.syscall_call0_status(SYSCALL_OP_YIELD);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    a.hlt();
+    a.bytes().to_vec()
 }

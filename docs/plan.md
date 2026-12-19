@@ -161,7 +161,7 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Memory-Manager-POC:** `GuestMemoryManager` (Regionen, Seitengroesse, Protect/Query, Overlap-Checks) + Tests.
 3. **[x] VFS/Device-Surface POC:** `GetFileStat` (size+read-only) ergaenzt vorhandene Open/Read/Close/List(GetMountFileCount/GetMountFileInfo), Host-Backend read-only.
 4. **[x] XAM-aehnliche Service-Stubs:** `GetXamInfo` (Version/TitleId/User/Profile/Online/Input Stubs), deterministisch, keine echten Xbox-Live-Services.
-5. **[ ] Integrationsdemo + Golden:** ein Gastfluss nutzt Scheduler/Memory/VFS/Service-Stubs + Threads/Events/Alloc deterministisch (WHPX-Golden).
+5. **[x] Integrationsdemo + Golden:** `phase5-demo` Guest + `golden_phase5_xam_vfs_alloc_event_yield_demo` (XAM/VFS/Alloc/Event/Yield + Host-Scheduler/Memory-POC).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)

@@ -29,7 +29,7 @@ fn usage() {
     eprintln!("  bruh report-check <file>  Boot-Report (v1) auf Pflichtfelder pr�fen");
     eprintln!("  bruh machine-smoke       Machine+Bus raw-dispatch smoke (WHPX)");
     eprintln!(
-        "  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|framebuffer-readback|syscall-smoke|kernel-hello|homebrew-kernel-demo|mmio|io|long64-mmio)"
+        "  bruh run <guest>         Gast über Machine+Bus ausführen (debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|framebuffer-readback|syscall-smoke|kernel-hello|homebrew-kernel-demo|phase5-demo|xex-homebrew-poc|mmio|io|long64-mmio)"
     );
     eprintln!("  bruh gdb <guest> [addr]  GDB-RSP-Stub über TCP (Default 127.0.0.1:1234)");
     eprintln!("  bruh gpu-demo [out.ppm]  Testpattern rendern (Software-GPU/Framebuffer)");
@@ -308,7 +308,7 @@ fn run_guest(name: &str) {
 
     let Some(mode) = parse_whpx_guest_mode(name) else {
         eprintln!(
-            "Unbekannter Gast: {name} (erwartet: debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|framebuffer-readback|syscall-smoke|kernel-hello|homebrew-kernel-demo|gpu-mmio|bootinfo-smoke|mountinfo-smoke|mmio|io|long64-mmio)"
+            "Unbekannter Gast: {name} (erwartet: debugcall|debugcall-abi|debugcall-arg|framebuffer|framebuffer-padded|framebuffer-bad-pitch|framebuffer-readback|syscall-smoke|kernel-hello|homebrew-kernel-demo|phase5-demo|gpu-mmio|bootinfo-smoke|mountinfo-smoke|mmio|io|long64-mmio)"
         );
         return;
     };
@@ -780,6 +780,7 @@ fn parse_whpx_guest_mode(name: &str) -> Option<bruh_cpu::whpx::WhpxGuestMode> {
         "framebuffer-readback" => WhpxGuestMode::Flat32FramebufferReadback,
         "syscall-smoke" => WhpxGuestMode::Flat32SyscallSmoke,
         "homebrew-kernel-demo" => WhpxGuestMode::Flat32HomebrewKernelDemo,
+        "phase5-demo" => WhpxGuestMode::Flat32Phase5Demo,
         "kernel-hello" => WhpxGuestMode::Flat32KernelHello,
         "gpu-mmio" => WhpxGuestMode::Flat32GpuMmio,
         "bootinfo-smoke" => WhpxGuestMode::Flat32BootInfoSmoke,
@@ -1779,6 +1780,7 @@ fn main() {
                         "framebuffer-readback" => WhpxGuestMode::Flat32FramebufferReadback,
                         "syscall-smoke" => WhpxGuestMode::Flat32SyscallSmoke,
                         "homebrew-kernel-demo" => WhpxGuestMode::Flat32HomebrewKernelDemo,
+                        "phase5-demo" => WhpxGuestMode::Flat32Phase5Demo,
                         "kernel-hello" => WhpxGuestMode::Flat32KernelHello,
                         "gpu-mmio" => WhpxGuestMode::Flat32GpuMmio,
                         "bootinfo-smoke" => WhpxGuestMode::Flat32BootInfoSmoke,

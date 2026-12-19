@@ -770,3 +770,64 @@ fn golden_xex2_homebrew_poc_load_and_run() {
         entry + payload.len() as u64
     );
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_phase5_xam_vfs_alloc_event_yield_demo() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend};
+    use bruh_hv::{
+        GuestMemoryManager, GuestVirt, Handle, KernelState, MemoryProtect, SyscallDevice,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // Host-side POC integration: scheduler + memory manager (deterministisch).
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t1 = k
+        .dispatch(bruh_hv::Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value as u32;
+    let t2 = k
+        .dispatch(bruh_hv::Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value as u32;
+    k.sched_enqueue(Handle(t1)).unwrap();
+    k.sched_enqueue(Handle(t2)).unwrap();
+    assert_eq!(k.sched_select_next(), Some(Handle(t1)));
+    assert_eq!(k.sched_yield().unwrap(), Some(Handle(t2)));
+
+    let mut mm = GuestMemoryManager::new(0x1000).unwrap();
+    mm.reserve_fixed(GuestVirt(0x10000), 0x2000, MemoryProtect::RW, "heap")
+        .unwrap();
+    mm.protect(GuestVirt(0x10000), 0x1000, MemoryProtect::R)
+        .unwrap();
+    assert_eq!(
+        mm.query(GuestVirt(0x10010)).unwrap().protect,
+        MemoryProtect::R
+    );
+
+    // Guest-side POC: XAM/VFS-surface/Alloc/Event/Yield via WHPX.
+    let mut cpu =
+        WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32Phase5Demo).unwrap();
+    cpu.set_auto_handle(false);
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(
+        KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap(),
+    )));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // [xam_status, xam_title_lowbyte, alloc_status, create_event_status, set_status,
+    //  wait_status, wait_result, mount_count_status, mount_count, xam_user_status, xam_user, yield_status]
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]
+    );
+}
