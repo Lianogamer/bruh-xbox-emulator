@@ -120,6 +120,7 @@ Debug-/Fallback-Backend erhalten.
 - GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`,`p`,`P`,`Z0/z0`; `bruh gdb` über `Machine+Bus`.
 - MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - HV/Syscall-Grundlagen vorhanden (`bruh-hv`: object/heap/syscall/device, VFS-Mount-Syscalls/BootInfo-Pfad im neuen Stand).
+- KVM-Backend-Skeleton (ruh-cpu::kvm, compile-gated) als zweiter Backend-Pfad angelegt.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`, `boot-run`/Report-Pfade (neuer Stand).
 
 ### Phase 3 — Erste Grafik (3–6 Monate)

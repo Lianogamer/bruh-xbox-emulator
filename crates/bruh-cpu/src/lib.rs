@@ -6,6 +6,7 @@ use bruh_core::GuestPhys;
 pub use bruh_core::{Error, Result};
 
 pub mod gdbstub;
+pub mod kvm;
 pub mod machine;
 pub mod trace;
 pub mod x86_decode;
