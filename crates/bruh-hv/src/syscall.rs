@@ -79,6 +79,10 @@ pub enum Syscall {
     SchedEnqueue,
     /// (mount_idx, file_idx, offset) -> packed name bytes (n<<32 | le32), wie ReadFile
     GetMountFileName,
+    /// (handle) -> 0 (suspend thread metadata)
+    SuspendThread,
+    /// (handle) -> 0 (resume thread metadata, enqueued wenn nicht current)
+    ResumeThread,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -732,6 +736,32 @@ impl KernelState {
             Syscall::SchedEnqueue => {
                 let h = Handle(*args.first().unwrap_or(&0) as u32);
                 self.sched_enqueue(h)?;
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::SuspendThread => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                let t = self.objects.get_mut(h)?.as_thread_mut()?;
+                if t.exited.is_some() {
+                    return Err(Error::InvalidHandle);
+                }
+                t.suspended = true;
+                t.running = false;
+                if self.current_thread == Some(h) {
+                    self.current_thread = None;
+                }
+                self.ready_queue.retain(|x| *x != h);
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::ResumeThread => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                let t = self.objects.get_mut(h)?.as_thread_mut()?;
+                if t.exited.is_some() {
+                    return Err(Error::InvalidHandle);
+                }
+                t.suspended = false;
+                if self.current_thread != Some(h) && !self.ready_queue.contains(&h) {
+                    self.ready_queue.push_back(h);
+                }
                 Ok(SyscallResult::ok(0))
             }
             Syscall::GetObjectInfo => {
@@ -1474,4 +1504,39 @@ fn mount_file_name_readable_by_index() {
         name.push(((c2 >> (8 * i)) & 0xff) as u8);
     }
     assert_eq!(String::from_utf8(name).unwrap(), "hello.txt");
+}
+
+#[test]
+fn suspend_resume_thread_metadata() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t1 = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value as u32;
+    let t2 = k
+        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value as u32;
+    let h1 = Handle(t1);
+    let h2 = Handle(t2);
+    k.dispatch(Syscall::SetCurrentThread, &[t1 as u64]).unwrap();
+    k.dispatch(Syscall::SchedEnqueue, &[t2 as u64]).unwrap();
+
+    // suspend current -> current cleared, no ready left
+    k.dispatch(Syscall::SuspendThread, &[t1 as u64]).unwrap();
+    assert_eq!(k.current_thread, None);
+    let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
+    assert!(th1.suspended);
+    assert!(!th1.running);
+
+    // next is t2
+    let n = k.dispatch(Syscall::SchedNext, &[]).unwrap().value as u32;
+    assert_eq!(n, t2);
+    assert_eq!(k.current_thread, Some(h2));
+
+    // resume t1 -> queued
+    k.dispatch(Syscall::ResumeThread, &[t1 as u64]).unwrap();
+    let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
+    assert!(!th1.suspended);
+    assert!(k.ready_queue.contains(&h1));
 }

@@ -173,7 +173,7 @@ Golden-Frame-Vergleich im CI.
 **Phase 6 Vorbereitung / nächster Loader-Block (5 Kleinteile):**
 1. **[x] XEX2-PE/Section-Mapping (POC):** `load_unencrypted_xex2_poc` mappt plain-PE-Sections (unverschluesselt, bounded, raw_ptr relativ zu PE-Start) + Test.
 2. **[x] Import-Stub-Tabelle/Resolver-Skelett:** `resolve_import_stubs`/`BootPlan::import_stub_resolutions` (xboxkrnl/xam/xbdm/xapi=stub, sonst unknown) + Test.
-3. **[ ] Thread-Kontext-Metadaten + Suspend/Resume:** Dispatch setzt/liest Thread-Zustand konsistent, kein echter CPU-Register-Switch.
+3. **[x] Thread-Kontext-Metadaten + Suspend/Resume:** `SuspendThread`/`ResumeThread` (Ops 34/35) + Dispatch/Ready-Queue-Konsistenz, Test; kein echter CPU-Register-Switch.
 4. **[ ] VFS Read-Golden über XEX2-geladenen Gast:** synthetischer XEX2-POC liest gemountete Host-Datei via Syscalls.
 5. **[ ] End-to-End:** unverschlüsseltes Homebrew-XEX2 (synthetisch, PE-ähnlicher) lädt/mappt/import-stubt/startet bis Debugcon.
 

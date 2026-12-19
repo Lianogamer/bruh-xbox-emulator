@@ -46,6 +46,8 @@ pub enum SyscallOp {
     SchedNext = 31,
     SchedEnqueue = 32,
     GetMountFileName = 33,
+    SuspendThread = 34,
+    ResumeThread = 35,
 }
 
 impl SyscallOp {
@@ -85,6 +87,8 @@ impl SyscallOp {
             31 => Self::SchedNext,
             32 => Self::SchedEnqueue,
             33 => Self::GetMountFileName,
+            34 => Self::SuspendThread,
+            35 => Self::ResumeThread,
             _ => return None,
         })
     }
@@ -126,6 +130,8 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::SchedNext => Syscall::SchedNext,
         SyscallOp::SchedEnqueue => Syscall::SchedEnqueue,
         SyscallOp::GetMountFileName => Syscall::GetMountFileName,
+        SyscallOp::SuspendThread => Syscall::SuspendThread,
+        SyscallOp::ResumeThread => Syscall::ResumeThread,
     }
 }
 
