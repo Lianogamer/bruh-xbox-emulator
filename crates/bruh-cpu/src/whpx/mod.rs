@@ -867,9 +867,38 @@ mod tests {
 
     #[test]
     fn decode_unknown_opcode_schlaegt_sauber_fehl() {
-        let bytes = [0xFF, 0x00, 0x00, 0x00]; // inc dword ptr [rax] - unsupported
+        // 0x0F 0xA0 push fs (unsupported in our decoder)
+        let bytes = [0x0F, 0xA0, 0x00, 0x00];
         assert_eq!(decode_instruction_len(&bytes, bytes.len()), None);
         assert_eq!(decode_store_source(&bytes), None);
         assert_eq!(decode_load_destination(&bytes), None);
+    }
+
+    #[test]
+    fn decode_len_ff_inc_rm32() {
+        // FF 00 = inc dword ptr [rax]
+        let bytes = [0xFF, 0x00];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(2));
+    }
+
+    #[test]
+    fn decode_len_81_add_rm32_imm32() {
+        // 81 05 xx xx xx xx yy yy yy yy = add dword ptr [rip+disp32], imm32
+        let bytes = [0x81, 0x05, 0x00, 0x00, 0x01, 0x00, 0x78, 0x56, 0x34, 0x12];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(10));
+    }
+
+    #[test]
+    fn decode_len_83_add_rm32_imm8() {
+        // 83 05 xx xx xx xx yy = add dword ptr [rip+disp32], imm8
+        let bytes = [0x83, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(7));
+    }
+
+    #[test]
+    fn decode_len_0f_b1_cmpxchg() {
+        // 0F B1 0D xx xx xx xx = cmpxchg [rip+disp32], ecx
+        let bytes = [0x0F, 0xB1, 0x0D, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(7));
     }
 }

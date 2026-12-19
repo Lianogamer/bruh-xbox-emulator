@@ -84,6 +84,23 @@ pub fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
             let _ = rex_w;
             rest(5)
         }
+        0x80 => {
+            let ml = modrm_len(i + 1)?;
+            rest(1 + ml + 1)
+        }
+        0x81 => {
+            let ml = modrm_len(i + 1)?;
+            let imm = if operand16 { 2 } else { 4 };
+            rest(1 + ml + imm)
+        }
+        0x83 => {
+            let ml = modrm_len(i + 1)?;
+            rest(1 + ml + 1)
+        }
+        0x8f => {
+            let ml = modrm_len(i + 1)?;
+            rest(1 + ml)
+        }
         0xc6 => {
             let ml = modrm_len(i + 1)?;
             rest(1 + ml + 1)
@@ -93,14 +110,38 @@ pub fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
             let imm = if operand16 { 2 } else { 4 };
             rest(1 + ml + imm)
         }
-        0x88..=0x8b => {
+        0x88..=0x8d => {
+            let ml = modrm_len(i + 1)?;
+            rest(1 + ml)
+        }
+        0xf6 => {
+            let ml = modrm_len(i + 1)?;
+            let (_modbits, regop, _rm) = modrm_parts(bytes, i + 1)?;
+            let imm = if regop == 0 { 1 } else { 0 }; // test r/m8, imm8
+            rest(1 + ml + imm)
+        }
+        0xf7 => {
+            let ml = modrm_len(i + 1)?;
+            let (_modbits, regop, _rm) = modrm_parts(bytes, i + 1)?;
+            let imm = if regop == 0 {
+                if operand16 { 2 } else { 4 }
+            } else {
+                0
+            };
+            rest(1 + ml + imm)
+        }
+        0xff => {
             let ml = modrm_len(i + 1)?;
             rest(1 + ml)
         }
         0x0f => {
             let op2 = *bytes.get(i + 1)?;
             match op2 {
-                0xb6 | 0xb7 | 0xbe | 0xbf => {
+                0xb0 | 0xb1 | 0xb6 | 0xb7 | 0xbe | 0xbf | 0xc1 => {
+                    let ml = modrm_len(i + 2)?;
+                    rest(2 + ml)
+                }
+                0xc7 => {
                     let ml = modrm_len(i + 2)?;
                     rest(2 + ml)
                 }
