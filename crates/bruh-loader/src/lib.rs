@@ -391,6 +391,8 @@ pub struct XexIndex {
     pub header: Option<Xex2Header>,
     pub security: Option<XexSecurityInfo>,
     pub optional_headers: Vec<XexOptionalHeaderEntry>,
+    pub imports: Vec<String>,
+    pub libraries: Vec<String>,
     pub notes: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -468,6 +470,43 @@ fn read_u64_le(b: &[u8], off: usize) -> Option<u64> {
 }
 fn read_u16_le(b: &[u8], off: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(off..off + 2)?.try_into().ok()?))
+}
+
+fn extract_ascii_strings_bounded(bytes: &[u8], max_scan: usize, max_items: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur: Vec<u8> = Vec::new();
+    let scan = bytes.len().min(max_scan);
+    for &b in &bytes[..scan] {
+        let printable = b.is_ascii_graphic() || b == b' ' || b == b'.' || b == b'-' || b == b'_';
+        if printable {
+            if cur.len() < 64 {
+                cur.push(b);
+            }
+        } else {
+            if cur.len() >= 4
+                && let Ok(s) = std::str::from_utf8(&cur)
+            {
+                let s = s.trim().to_string();
+                if !s.is_empty() {
+                    out.push(s);
+                    if out.len() >= max_items {
+                        return out;
+                    }
+                }
+            }
+            cur.clear();
+        }
+    }
+    if out.len() < max_items
+        && cur.len() >= 4
+        && let Ok(s) = std::str::from_utf8(&cur)
+    {
+        let s = s.trim().to_string();
+        if !s.is_empty() {
+            out.push(s);
+        }
+    }
+    out
 }
 
 fn xex_optional_id_name(id: u32) -> &'static str {
@@ -589,6 +628,23 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
                     ));
                 }
                 annotation.push_str(&format!(", data@0x{value_u32:x}, data_size=0x{sz:x}"));
+
+                // Bounded metadata stub: nur Namenskandidaten, keine Semantik/Keys/Signatur.
+                if id == 0x0103 || id == 0x0407 || id == 0x00ff {
+                    let scan_end = end.min(bytes.len()).min(off.saturating_add(4096));
+                    if off + 4 <= scan_end {
+                        let names =
+                            extract_ascii_strings_bounded(&bytes[off + 4..scan_end], 4096, 32);
+                        if !names.is_empty() {
+                            annotation.push_str(&format!(", name_candidates={}", names.len()));
+                            match id {
+                                0x0103 => idx.imports.extend(names),
+                                0x0407 => idx.libraries.extend(names),
+                                _ => idx.libraries.extend(names),
+                            }
+                        }
+                    }
+                }
             } else {
                 annotation.push_str(&format!(", ptr_or_value=0x{value_u32:x}"));
             }
@@ -733,12 +789,25 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                         if oh.id == 0x0102 {
                             plan.image_base = Some(oh.value_u32 as u64);
                         }
-                        if oh.id == 0x0103 {
+                        if oh.id == 0x0103 && idx.imports.is_empty() {
                             plan.imports
                                 .push(format!("import_libraries@0x{:x}", oh.value_u32));
                         }
                     }
-                    plan.notes = idx.notes.clone();
+                    if !idx.imports.is_empty() {
+                        plan.imports = idx.imports.clone();
+                    }
+                    if !idx.libraries.is_empty() {
+                        plan.notes.push(format!(
+                            "library_name_candidates={}",
+                            idx.libraries.join(",")
+                        ));
+                    }
+                    if !idx.warnings.is_empty() {
+                        plan.notes
+                            .push(format!("xex-index-warnings={}", idx.warnings.len()));
+                    }
+                    plan.notes.extend(idx.notes.clone());
                     plan.notes.push("Boot-Plan ohne Entschlüsselung: Imports/Segmente nur teilweise aus Header ableitbar".into());
                 }
                 Err(e) => {
@@ -1338,5 +1407,35 @@ mod tests {
         let buf = b"NOPE0000";
         let err = parse_xvc_index(buf).unwrap_err();
         assert_eq!(err, Error::Parse("kein XVC/XVD-Magic"));
+    }
+
+    #[test]
+    fn xex2_index_extrahiert_import_namenskandidaten_stub() {
+        let mut buf = vec![0u8; 0x120];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+        buf[0x14..0x18].copy_from_slice(&1u32.to_be_bytes()); // opt count
+        // import_libraries id=0x0103, kind 0x00 (data pointer)
+        let k = (0x0103u32 << 8) | 0x00;
+        buf[0x18..0x1C].copy_from_slice(&k.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0xA0u32.to_be_bytes()); // data offset
+        // data block at 0xA0: size + fake strings
+        buf[0xA0..0xA4].copy_from_slice(&0x40u32.to_be_bytes());
+        buf[0xA4..0xB4].copy_from_slice(b"xboxkrnl.exe\0\0\0\0");
+        buf[0xB4..0xC4].copy_from_slice(b"amuser32.dll\0\0\0\0");
+        // security
+        buf[0x80..0x84].copy_from_slice(&0x100u32.to_be_bytes());
+        buf[0x84..0x88].copy_from_slice(&0x200u32.to_be_bytes());
+
+        let idx = parse_xex2_index(&buf).unwrap();
+        assert!(idx.imports.iter().any(|s| s.contains("xboxkrnl")));
+        assert!(
+            idx.optional_headers[0]
+                .annotation
+                .contains("name_candidates=")
+        );
+
+        let plan = build_boot_plan(PackageFormat::Xex, &buf, "sample.xex");
+        assert!(plan.imports.iter().any(|s| s.contains("xboxkrnl")));
     }
 }

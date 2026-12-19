@@ -143,7 +143,7 @@ Golden-Frame-Vergleich im CI.
 1. **[x] XEX2-Index haerten (POC):** Bounds/Count-Limits + Security/Optional-Header-Warnungen + synthetische Tests (ohne Keys).
 2. **[x] XVD/XVC-Container-Index (read-only, POC):** Magic/Raw-Header-Dwords/Dateigroesse/Warnungen sicher geparst; Region-Metadaten als expliziter Stub (benoetigt verifizierte Spec/Keys), keine Entschluesselung.
 3. **[x] Block-Device/VFS-Basis (POC):** read-only `BlockDevice`-Trait + `HostFileBlockDevice` + Bounds-Checks/Tests (`bruh-loader::block`).
-4. **[ ] XEX2-Bootplan/Imports-Grenze:** Import/Library-Namen nur als Metadaten/Stub extrahieren (bounded), keine Signatur-Umgehung/keine Keys.
+4. **[x] XEX2-Bootplan/Imports-Grenze (POC):** Import/Library-Namenskandidaten bounded aus Optional-Header-Datenbloecken extrahiert (Stub, best-effort), in Index/Boot-Plan verdrahtet; keine Signatur/Keys.
 5. **[ ] Phase-4 Exit-Pack (POC):** inspect/Trace zeigt XEX/XVD-Metadaten reproduzierbar; Docs/Plan/Tests; Exit-Nachweis ohne kommerzielle Inhalte.
 
 **Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
