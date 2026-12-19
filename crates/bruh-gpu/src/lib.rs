@@ -398,4 +398,16 @@ mod tests {
         assert_eq!(h1, 16331019242498563877u64);
         assert_eq!(h2, 17714739178551760421u64);
     }
+
+    #[test]
+    fn golden_textured_blit_frame_hash() {
+        use crate::framebuffer::Texture;
+        let tex = Texture::checker(8, 8, [0xff, 0x00, 0x00, 0xff], [0x00, 0x00, 0xff, 0xff], 2);
+        let mut fb = crate::framebuffer::Framebuffer::new(32, 32, [0x10, 0x10, 0x10, 0xff]);
+        fb.blit_textured(4, 4, 16, 16, &tex);
+        fb.blit_textured(20, 20, 8, 8, &tex);
+        let h = fb.fnv1a64();
+        // Stabiler Golden-Hash (RGBA8 row-major, nearest sampling).
+        assert_eq!(h, 0x7c56_f9d2_791a_09a5u64);
+    }
 }

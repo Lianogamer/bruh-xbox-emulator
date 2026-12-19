@@ -4,6 +4,74 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// Einfache RGBA8-Textur (POC, Host-seitig).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Texture {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+impl Texture {
+    pub fn from_rgba(width: u32, height: u32, pixels: Vec<u8>) -> io::Result<Self> {
+        let expected = (width as usize) * (height as usize) * 4;
+        if pixels.len() != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "RGBA-Textur hat {} Bytes, erwartet {expected}",
+                    pixels.len()
+                ),
+            ));
+        }
+        Ok(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    pub fn solid(width: u32, height: u32, rgba: [u8; 4]) -> Self {
+        let mut pixels = Vec::with_capacity((width as usize) * (height as usize) * 4);
+        for _ in 0..(width as usize * height as usize) {
+            pixels.extend_from_slice(&rgba);
+        }
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    pub fn checker(width: u32, height: u32, a: [u8; 4], b: [u8; 4], cell: u32) -> Self {
+        let mut t = Self::solid(width, height, a);
+        let cell = cell.max(1);
+        for y in 0..height {
+            for x in 0..width {
+                let use_b = ((x / cell) + (y / cell)) % 2 == 1;
+                if use_b {
+                    let off = ((y * width + x) as usize) * 4;
+                    t.pixels[off..off + 4].copy_from_slice(&b);
+                }
+            }
+        }
+        t
+    }
+
+    pub fn sample_nearest(&self, u: f32, v: f32) -> [u8; 4] {
+        if self.width == 0 || self.height == 0 || self.pixels.len() < 4 {
+            return [0, 0, 0, 0];
+        }
+        let uu = u.clamp(0.0, 1.0);
+        let vv = v.clamp(0.0, 1.0);
+        let x = ((uu * (self.width.saturating_sub(1) as f32)).round() as u32).min(self.width - 1);
+        let y = ((vv * (self.height.saturating_sub(1) as f32)).round() as u32).min(self.height - 1);
+        let off = ((y * self.width + x) as usize) * 4;
+        let p = &self.pixels[off..off + 4];
+        [p[0], p[1], p[2], p[3]]
+    }
+}
+
 /// Einfacher RGBA8-Framebuffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Framebuffer {
@@ -106,6 +174,23 @@ impl Framebuffer {
         let y_end = y.saturating_add(h).min(self.height);
         for yy in y..y_end {
             for xx in x..x_end {
+                self.put_pixel(xx, yy, rgba);
+            }
+        }
+    }
+
+    /// Blittet eine RGBA8-Textur skaliert in ein Zielrechteck (nearest sampling, POC).
+    pub fn blit_textured(&mut self, dst_x: u32, dst_y: u32, dst_w: u32, dst_h: u32, tex: &Texture) {
+        if dst_w == 0 || dst_h == 0 || tex.width == 0 || tex.height == 0 {
+            return;
+        }
+        let x_end = dst_x.saturating_add(dst_w).min(self.width);
+        let y_end = dst_y.saturating_add(dst_h).min(self.height);
+        for yy in dst_y..y_end {
+            let v = ((yy - dst_y) as f32 + 0.5) / (dst_h as f32);
+            for xx in dst_x..x_end {
+                let u = ((xx - dst_x) as f32 + 0.5) / (dst_w as f32);
+                let rgba = tex.sample_nearest(u, v);
                 self.put_pixel(xx, yy, rgba);
             }
         }
