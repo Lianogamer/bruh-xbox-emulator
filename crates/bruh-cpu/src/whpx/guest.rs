@@ -786,6 +786,28 @@ fn build_phase5_demo_payload() -> Vec<u8> {
     a.syscall_read_status_al();
     a.debugcon_emit_al();
 
+    // MmReserve(base=0x300000,size=0x1000,protect=RW=3)
+    a.syscall_set_arg0(0x0030_0000);
+    a.syscall_set_arg1(0x1000);
+    a.syscall_set_arg2(3);
+    a.syscall_invoke(SYSCALL_OP_MM_RESERVE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // MmQueryProtect(0x300000) -> protect 3
+    a.syscall_call_status(SYSCALL_OP_MM_QUERY_PROTECT, 0x0030_0000, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // SchedNext() -> 0 (no ready thread)
+    a.syscall_call0_status(SYSCALL_OP_SCHED_NEXT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
     a.hlt();
     a.bytes().to_vec()
 }

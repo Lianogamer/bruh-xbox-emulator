@@ -825,10 +825,11 @@ fn golden_phase5_xam_vfs_alloc_event_yield_demo() {
         bruh_cpu::ExitReason::Halted
     ));
     // [xam_status, xam_title_lowbyte, alloc_status, create_event_status, set_status,
-    //  wait_status, wait_result, mount_count_status, mount_count, xam_user_status, xam_user, yield_status]
+    //  wait_status, wait_result, mount_count_status, mount_count, xam_user_status, xam_user, yield_status,
+    //  mm_reserve_status, mm_query_status, mm_query_protect, sched_next_status, sched_next_handle]
     assert_eq!(
         debugcon.borrow().bytes,
-        vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]
+        vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0]
     );
 }
 
@@ -929,5 +930,48 @@ fn golden_vfs_mount_list_and_open_by_index() {
     assert_eq!(
         debugcon.borrow().bytes,
         vec![0, 1, 0, 1, 0, 5, 0, 9, 0, 0, 5, 0]
+    );
+}
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_phase5_demo_end_to_end() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::{GuestVirt, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let payload = WhpxGuestMode::Flat32Phase5Demo.payload_bytes();
+    let image_base: u32 = 0x0010_0000;
+    let entry_offset: u32 = 0x200;
+    let xex = bruh_loader::make_synthetic_unencrypted_xex2_poc(&payload, image_base, entry_offset);
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &img.image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap(); // RIP
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    k.boot_info.image_base = load_addr;
+    k.boot_info.image_size = img.image.len() as u64;
+    k.boot_info.entry = entry;
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(40_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0]
     );
 }

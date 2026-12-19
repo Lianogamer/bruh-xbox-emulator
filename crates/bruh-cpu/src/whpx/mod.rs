@@ -110,6 +110,11 @@ pub enum WhpxGuestMode {
 }
 
 impl WhpxGuestMode {
+    /// Payload-Bytes fuer diesen Gastmodus (fuer Tests/Goldens).
+    pub fn payload_bytes(self) -> Vec<u8> {
+        self.internal().payload()
+    }
+
     fn internal(self) -> GuestMode {
         match self {
             Self::Flat32Mmio => GuestMode::Flat32Mmio,

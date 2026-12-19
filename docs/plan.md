@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC gestartet** (Scheduler/Memory/VFS/XAM-Stubs).
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC + Real-Exit-Block (POC) abgeschlossen** (Scheduler/Memory/VFS/XAM-Syscalls + XEX2-POC-End-to-End-Golden; reales Exit-Kriterium bleibt offen).
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -168,7 +168,7 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Kooperatives Scheduling im Machine-Loop:** Yield/ExitThread rotieren Ready-Queue/Current-Thread-Metadaten (kein echter CPU-Register-Switch); sched-demo + WHPX-Golden.
 3. **[x] VFS List/Dir-Surface:** GetMountFileName (chunked) + bestehender Count/Info/Open-by-Index-Flow; Unit-Test + WHPX-Golden (fs-list-demo).
 4. **[x] XAM/Title-Info aus Boot/Loader:** BootInfo erweitert (title_id/import_count) + GetXamInfo Felder 6-9; xex-homebrew-poc speist Loader-Metadaten in KernelState.
-5. **[ ] End-to-End-Golden:** Gast nutzt Mm/Sched/VFS/XAM aus einem geladenen XEX2-POC-Image deterministisch auf WHPX.
+5. **[x] End-to-End-Golden:** golden_xex2_phase5_demo_end_to_end laedt synthetische XEX2-POC, mappt nach RAM, startet auf WHPX und bestaetigt XAM/Alloc/Event/VFS/Mm/Sched-Syscalls deterministisch.
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
