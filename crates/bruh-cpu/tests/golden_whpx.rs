@@ -1133,3 +1133,91 @@ fn golden_xex2_plain_pe_import_stub_end_to_end() {
     ));
     assert_eq!(debugcon.borrow().bytes, b"PE!\n".to_vec());
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_plain_pe_vfs_xam_combo_end_to_end() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::syscall::MountFileInfo;
+    use bruh_hv::{GuestVirt, KernelState, MountInfo, SyscallDevice, VfsMountObject};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let tmp_dir = std::env::temp_dir().join("bruh_xex2_combo_demo");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp = tmp_dir.join("hello.txt");
+    std::fs::write(&tmp, b"hello").unwrap();
+
+    let payload = WhpxGuestMode::Flat32Xex2ComboDemo.payload_bytes();
+    let pe = make_min_pe32_x64(0x0040_0000, 0x1000, &payload);
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; pe_off as usize + pe.len()];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+    xex[0x14..0x18].copy_from_slice(&2u32.to_be_bytes());
+    let k1 = (0x0101u32 << 8) | 0x01;
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    let k2 = (0x0102u32 << 8) | 0x01;
+    xex[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+    xex[0x24..0x28].copy_from_slice(&0x0040_0000u32.to_be_bytes());
+    xex[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+    xex[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+    xex[pe_off as usize..].copy_from_slice(&pe);
+
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+    let (image, _relocs) = bruh_loader::relocate_xex2_poc_image(&img, load_addr).unwrap();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    k.boot_info.image_base = load_addr;
+    k.boot_info.image_size = image.len() as u64;
+    k.boot_info.entry = entry;
+    let mi = MountInfo {
+        kind: "host-dir".into(),
+        source: tmp_dir.to_string_lossy().into_owned(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    };
+    k.mounts.push(mi.clone());
+    let mh = k
+        .objects
+        .insert(bruh_hv::KernelObject::VfsMount(VfsMountObject {
+            kind: mi.kind,
+            source: mi.source,
+            target: mi.target,
+            read_only: mi.read_only,
+            requires_key: mi.requires_key,
+        }));
+    k.mount_handles.push(mh);
+    k.mount_files.push(vec![MountFileInfo {
+        name: "hello.txt".into(),
+        host_path: tmp.to_string_lossy().into_owned(),
+        size: 5,
+    }]);
+
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(80_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 0x48, 0, 1, 0, 0, b'h', 0, b'e', 0, 0, 3, 0]
+    );
+}

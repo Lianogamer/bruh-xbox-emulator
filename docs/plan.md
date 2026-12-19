@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC + Real-Exit-Block (POC) abgeschlossen**. **Phase 6-Vorbereitung (Loader/Kernel-POC) 5/5 abgeschlossen** (PE-Section-Mapping, Import-Stub-Resolver, Suspend/Resume, VFS-Read-XEX2-Golden, PE-End-to-End); reales Exit-Kriterium bleibt offen.
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC + Real-Exit-Block (POC) abgeschlossen**. **Phase 6-Vorbereitung (Loader/Kernel-POC) 5/5 abgeschlossen**. **Nächster Loader/Kernel-POC-Block 5/5 abgeschlossen** (Relocs, Import-Thunk-Metadaten, Syscall-Trace pro Thread-ID, XEX2+VFS+XAM Demo/Golden); reales Exit-Kriterium bleibt offen.
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -181,8 +181,8 @@ Golden-Frame-Vergleich im CI.
 1. **[x] PE-Relocation-POC:** HIGHLOW/DIR64 Base-Relocs (bounded) + `relocate_xex2_poc_image` + Test; xex-homebrew-poc wendet Relocs an.
 2. **[x] Import-Thunk-Tabelle als Stub-Log/Dispatch-Metadaten:** `build_import_thunk_stub_table` (Name/Status/synthetische Stub-Adresse, deterministisch) + Test; kein Link/Patch.
 3. **[x] Syscall/Kernel-Dispatch-Tracing pro Thread-ID:** `SyscallDevice` loggt bounded Trace (op/status/current_thread) + Test.
-4. **[ ] XEX2+Mount+FileRead+XAM in einem Gast-Demo-Flow:** kombinierter POC-Gast.
-5. **[ ] Golden für PE-mapped XEX2 + VFS + XAM:** kombinierter WHPX-Golden.
+4. **[x] XEX2+Mount+FileRead+XAM in einem Gast-Demo-Flow:** `Flat32Xex2ComboDemo` (XAM+MountFileRead+Mm).
+5. **[x] Golden für PE-mapped XEX2 + VFS + XAM:** `golden_xex2_plain_pe_vfs_xam_combo_end_to_end` (PE-gemapptes XEX2 + VFS-Read + XAM/Mm auf WHPX).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)

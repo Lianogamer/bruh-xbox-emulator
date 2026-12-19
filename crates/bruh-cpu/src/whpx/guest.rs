@@ -100,6 +100,7 @@ pub(super) enum GuestMode {
     Flat32SchedDemo,
     Flat32VfsListDemo,
     Flat32VfsReadDemo,
+    Flat32Xex2ComboDemo,
 }
 
 impl GuestMode {
@@ -128,6 +129,7 @@ impl GuestMode {
             Self::Flat32SchedDemo => build_sched_demo_payload(),
             Self::Flat32VfsListDemo => build_vfs_list_demo_payload(),
             Self::Flat32VfsReadDemo => build_vfs_read_demo_payload(),
+            Self::Flat32Xex2ComboDemo => build_xex2_combo_demo_payload(),
         }
     }
 
@@ -979,6 +981,64 @@ fn build_vfs_read_demo_payload() -> Vec<u8> {
     a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 0
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_xex2_combo_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // XAM title id (field 1) -> status, low byte
+    a.syscall_call_status(SYSCALL_OP_GET_XAM_INFO, 1, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetMountCount -> status, count
+    a.syscall_call0_status(SYSCALL_OP_GET_MOUNT_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // OpenMountFile(0,0) -> store handle @0x8104
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // ReadFile(handle,0,1) and (1,1)
+    for off in 0u32..2 {
+        a.syscall_set_arg0_from_mem(0x8104);
+        a.syscall_set_arg1(off);
+        a.syscall_set_arg2(1);
+        a.syscall_invoke(SYSCALL_OP_READ_FILE);
+        a.syscall_read_status_al();
+        a.debugcon_emit_al();
+        a.syscall_read_result_eax();
+        a.debugcon_emit_al();
+    }
+
+    // MmReserve + MmQueryProtect
+    a.syscall_set_arg0(0x0030_0000);
+    a.syscall_set_arg1(0x1000);
+    a.syscall_set_arg2(3);
+    a.syscall_invoke(SYSCALL_OP_MM_RESERVE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_call_status(SYSCALL_OP_MM_QUERY_PROTECT, 0x0030_0000, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // CloseHandle
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
 
     a.hlt();
     a.bytes().to_vec()

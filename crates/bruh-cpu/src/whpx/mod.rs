@@ -109,6 +109,8 @@ pub enum WhpxGuestMode {
     Flat32VfsListDemo,
     /// VFS Read Demo (OpenMount/OpenMountFile/ReadFile).
     Flat32VfsReadDemo,
+    /// Kombinierter POC: XAM + VFS Read + MM.
+    Flat32Xex2ComboDemo,
 }
 
 impl WhpxGuestMode {
@@ -142,6 +144,7 @@ impl WhpxGuestMode {
             Self::Flat32SchedDemo => GuestMode::Flat32SchedDemo,
             Self::Flat32VfsListDemo => GuestMode::Flat32VfsListDemo,
             Self::Flat32VfsReadDemo => GuestMode::Flat32VfsReadDemo,
+            Self::Flat32Xex2ComboDemo => GuestMode::Flat32Xex2ComboDemo,
         }
     }
 }
