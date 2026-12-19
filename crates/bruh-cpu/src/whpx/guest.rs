@@ -57,21 +57,20 @@ pub(super) const PAYLOAD_FLAT32_DEBUGCALL_ABI: &[u8] = &[
     0xe6, 0xfd, // out 0xfd, al
     0xe4, 0xfd, // in  al, 0xfd
     0xe6, 0xe9, // out 0xe9, al
-    0xf4,       // hlt
+    0xf4, // hlt
 ];
 
 /// Flat-32: Debugcall arg port + EchoArg + DebugCon emit.
 /// mov eax, 'A'; out 0xfc,eax; mov al,3; out 0xfd,al; in al,0xfd; out 0xe9,al; hlt
 pub(super) const PAYLOAD_FLAT32_DEBUGCALL_ARG: &[u8] = &[
     0xb8, 0x41, 0x00, 0x00, 0x00, // mov eax, 0x41
-    0xe7, 0xfc,                   // out 0xfc, eax (arg0)
-    0xb0, 0x03,                   // mov al, 3 (EchoArg)
-    0xe6, 0xfd,                   // out 0xfd, al
-    0xe4, 0xfd,                   // in  al, 0xfd
-    0xe6, 0xe9,                   // out 0xe9, al
-    0xf4,                         // hlt
+    0xe7, 0xfc, // out 0xfc, eax (arg0)
+    0xb0, 0x03, // mov al, 3 (EchoArg)
+    0xe6, 0xfd, // out 0xfd, al
+    0xe4, 0xfd, // in  al, 0xfd
+    0xe6, 0xe9, // out 0xe9, al
+    0xf4, // hlt
 ];
-
 
 /// Länge der Store-Instruktion, die den MMIO-Exit auslöst.
 pub(super) const STORE_LEN: u64 = 6;
@@ -89,6 +88,13 @@ pub(super) enum GuestMode {
     Flat32FramebufferPadded,
     Flat32FramebufferBadPitch,
     Flat32FramebufferReadback,
+    Flat32SyscallSmoke,
+    Flat32KernelHello,
+    Flat32GpuMmio,
+    Flat32BootInfoSmoke,
+    Flat32MountInfoSmoke,
+    Flat32MountSyscallSmoke,
+    Flat32OpenMountBlockedSmoke,
 }
 
 impl GuestMode {
@@ -105,23 +111,19 @@ impl GuestMode {
             Self::Flat32FramebufferPadded => build_framebuffer_payload_with_pitch(256, 256),
             Self::Flat32FramebufferBadPitch => build_framebuffer_payload_with_pitch(128, 64),
             Self::Flat32FramebufferReadback => build_framebuffer_readback_payload(),
+            Self::Flat32SyscallSmoke => build_syscall_smoke_payload(),
+            Self::Flat32KernelHello => build_kernel_hello_payload(),
+            Self::Flat32GpuMmio => build_gpu_mmio_payload(),
+            Self::Flat32BootInfoSmoke => build_bootinfo_smoke_payload(),
+            Self::Flat32MountInfoSmoke => build_mountinfo_smoke_payload(),
+            Self::Flat32MountSyscallSmoke => build_mount_syscall_smoke_payload(),
+            Self::Flat32OpenMountBlockedSmoke => build_openmount_blocked_smoke_payload(),
         }
     }
 
     pub(super) fn is_long(self) -> bool {
         matches!(self, Self::Long64Mmio)
     }
-}
-
-fn push_u32(buf: &mut Vec<u8>, value: u32) {
-    buf.extend_from_slice(&value.to_le_bytes());
-}
-
-fn emit_mov_m32_imm32(code: &mut Vec<u8>, addr: u32, value: u32) {
-    // C7 /0 disp32, imm32 (mod=00, rm=101 => absolute disp32)
-    code.extend_from_slice(&[0xC7, 0x05]);
-    push_u32(code, addr);
-    push_u32(code, value);
 }
 
 /// Baut einen Flat-32-Gast, der 32x32 RGBA-Pixel bei 0x4000 schreibt
@@ -131,28 +133,22 @@ fn build_framebuffer_payload() -> Vec<u8> {
 }
 
 fn build_framebuffer_readback_payload() -> Vec<u8> {
-    let mut code = Vec::new();
+    let mut a = super::guest_sdk::GuestAsm::new();
     // Programmier Scanout + Present
-    emit_mov_m32_imm32(&mut code, 0x0001_0004, 0x0000_4000); // FB_GPA_LO
-    emit_mov_m32_imm32(&mut code, 0x0001_000C, 32);          // WIDTH
-    emit_mov_m32_imm32(&mut code, 0x0001_0010, 16);          // HEIGHT
-    emit_mov_m32_imm32(&mut code, 0x0001_0014, 128);         // PITCH
-    emit_mov_m32_imm32(&mut code, 0x0001_0000, 1);           // CONTROL = present
+    a.present_configure_rgba8(0x0000_4000, 32, 16, 128)
+        .present_trigger();
     // Read back present_count (control reg) -> AL, emit to debugcon
-    code.extend_from_slice(&[0xA1, 0x00, 0x00, 0x01, 0x00]); // mov eax, [0x00010000]
-    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
+    a.mov_eax_m32_abs(0x0001_0000).debugcon_emit_al();
     // Read back pitch -> AL, emit to debugcon
-    code.extend_from_slice(&[0xA1, 0x14, 0x00, 0x01, 0x00]); // mov eax, [0x00010014]
-    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
+    a.mov_eax_m32_abs(0x0001_0014).debugcon_emit_al();
     // Read back width -> AL, emit to debugcon
-    code.extend_from_slice(&[0xA1, 0x0C, 0x00, 0x01, 0x00]); // mov eax, [0x0001000C]
-    code.extend_from_slice(&[0xE6, 0xE9]); // out 0xE9, al
-    code.push(0xF4); // hlt
-    code
+    a.mov_eax_m32_abs(0x0001_000C).debugcon_emit_al();
+    a.hlt();
+    a.into_bytes()
 }
 
 fn build_framebuffer_payload_with_pitch(draw_pitch: u32, declared_pitch: u32) -> Vec<u8> {
-    let mut code = Vec::new();
+    let mut a = super::guest_sdk::GuestAsm::new();
     let width = 32u32;
     let height = 32u32;
     let row_dwords = draw_pitch / 4;
@@ -160,13 +156,10 @@ fn build_framebuffer_payload_with_pitch(draw_pitch: u32, declared_pitch: u32) ->
     // Hintergrund zeilenweise füllen (pitch-aware).
     for row in 0..height {
         let addr = 0x4000 + row * draw_pitch;
-        code.extend_from_slice(&[0xbf]); // mov edi, addr
-        push_u32(&mut code, addr);
-        code.extend_from_slice(&[0xb9]); // mov ecx, row_dwords
-        push_u32(&mut code, row_dwords);
-        code.extend_from_slice(&[0xb8]); // mov eax, bg
-        push_u32(&mut code, 0xff18_1010);
-        code.extend_from_slice(&[0xf3, 0xab]); // rep stosd
+        a.mov_edi_imm32(addr)
+            .mov_ecx_imm32(row_dwords)
+            .mov_eax_imm32(0xff18_1010)
+            .rep_stosd();
     }
 
     // Vier farbige Balken als "BRUH"-Markierung.
@@ -179,28 +172,287 @@ fn build_framebuffer_payload_with_pitch(draw_pitch: u32, declared_pitch: u32) ->
     for (x, w, color) in bars {
         for row in 8u32..24u32 {
             let addr = 0x4000 + row * draw_pitch + x * 4;
-            // mov edi, addr
-            code.extend_from_slice(&[0xbf]);
-            push_u32(&mut code, addr);
-            // mov ecx, w
-            code.extend_from_slice(&[0xb9]);
-            push_u32(&mut code, *w);
-            // mov eax, color
-            code.extend_from_slice(&[0xb8]);
-            push_u32(&mut code, *color);
-            // rep stosd
-            code.extend_from_slice(&[0xf3, 0xab]);
+            a.mov_edi_imm32(addr)
+                .mov_ecx_imm32(*w)
+                .mov_eax_imm32(*color)
+                .rep_stosd();
         }
     }
 
     // Scanout programmieren und Present triggern.
-    emit_mov_m32_imm32(&mut code, 0x0001_0004, 0x0000_4000); // FB_GPA_LO
-    emit_mov_m32_imm32(&mut code, 0x0001_000C, width);       // WIDTH
-    emit_mov_m32_imm32(&mut code, 0x0001_0010, height);      // HEIGHT
-    emit_mov_m32_imm32(&mut code, 0x0001_0014, declared_pitch); // PITCH
-    emit_mov_m32_imm32(&mut code, 0x0001_0000, 1);           // CONTROL = present
-    code.push(0xf4);
+    a.present_configure_rgba8(0x0000_4000, width, height, declared_pitch)
+        .present_trigger()
+        .hlt();
+    a.into_bytes()
+}
+
+/// Flat-32-Gast: Syscall-Port POC (Alloc + CreateEvent + SetEvent).
+/// Schreibt Status/Ergebnis-Marker nach DebugCon.
+fn build_openmount_blocked_smoke_payload() -> Vec<u8> {
+    // OpenMount(index=0) on a key-required mount -> status should be unsupported(5)
+    vec![
+        0xB8, 0, 0, 0, 0,  // mov eax, 0 (index)
+        0xE7, 0xE1,        // out 0xE1, eax (arg0)
+        0xB8, 17, 0, 0, 0, // mov eax, 17 (OpenMount)
+        0xE7, 0xE0,        // out 0xE0, eax (op)
+        0xE5, 0xE4,        // in eax, 0xE4 (status)
+        0xE6, 0xE9,        // out 0xE9, al
+        0xF4,              // hlt
+    ]
+}
+
+fn build_mount_syscall_smoke_payload() -> Vec<u8> {
+    // GetMountCount(op=13) -> al
+    // GetMountField(index=1,field=0 flags)(op=14) -> al
+    // GetMountHandle(index=0)(op=15) -> handle; GetObjectKind(handle)(op=16) -> al (5=VfsMount)
+    vec![
+        0xB8, 13, 0, 0, 0, // mov eax, 13
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0
+        0xE6, 0xE9,       // out 0xE9, al (count)
+
+        0xB8, 1, 0, 0, 0, // mov eax, 1 (index)
+        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xB8, 0, 0, 0, 0, // mov eax, 0 (field=flags)
+        0xE7, 0xE2,       // out 0xE2, eax (arg1)
+        0xB8, 14, 0, 0, 0,// mov eax, 14 (op)
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0
+        0xE6, 0xE9,       // out 0xE9, al (flags)
+
+        0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
+        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xB8, 15, 0, 0, 0,// mov eax, 15 (GetMountHandle)
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0 (handle)
+        0xE7, 0xE1,       // out 0xE1, eax (arg0 = handle)
+        0xB8, 16, 0, 0, 0,// mov eax, 16 (GetObjectKind)
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0
+        0xE6, 0xE9,       // out 0xE9, al (kind tag)
+
+        // GetMountField(index=0, field=4 blocked_reason) -> should be 0
+        0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
+        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xB8, 4, 0, 0, 0, // mov eax, 4 (field=blocked_reason)
+        0xE7, 0xE2,       // out 0xE2, eax (arg1)
+        0xB8, 14, 0, 0, 0,// mov eax, 14 (GetMountField)
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0
+        0xE6, 0xE9,       // out 0xE9, al (blocked_reason)
+
+        // OpenMount(index=0) -> returns mount handle (1 in this setup)
+        0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
+        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xB8, 17, 0, 0, 0,// mov eax, 17 (OpenMount)
+        0xE7, 0xE0,       // out 0xE0, eax
+        0xE5, 0xE0,       // in eax, 0xE0
+        0xE6, 0xE9,       // out 0xE9, al (handle low byte)
+
+        0xF4,             // hlt
+    ]
+}
+
+fn build_mountinfo_smoke_payload() -> Vec<u8> {
+    // Liest BootInfo mount_count/mount_table_gpa + ersten Mount-Eintrag.
+    vec![
+        0xA0, 0x54, 0x60, 0x00, 0x00, // mov al,[0x6054] mount_count
+        0xE6, 0xE9,
+        0xA0, 0x38, 0x60, 0x00, 0x00, // mov al,[0x6038] mount_table_gpa low byte
+        0xE6, 0xE9,
+        0xA0, 0x00, 0x61, 0x00, 0x00, // mov al,[0x6100] kind_len low byte
+        0xE6, 0xE9,
+        0xA0, 0x08, 0x61, 0x00, 0x00, // mov al,[0x6108] first char of kind
+        0xE6, 0xE9,
+        0xF4,
+    ]
+}
+
+fn build_bootinfo_smoke_payload() -> Vec<u8> {
+    // Liest BootInfo v2 @0x6000: gibt version, 'B','R', entry-low-byte, gpu_mmio_base-low-byte aus.
+    vec![
+        0xA0, 0x08, 0x60, 0x00, 0x00, // mov al, [0x6008] version
+        0xE6, 0xE9,
+        0xA0, 0x00, 0x60, 0x00, 0x00, // mov al, [0x6000] 'B'
+        0xE6, 0xE9,
+        0xA0, 0x01, 0x60, 0x00, 0x00, // mov al, [0x6001] 'R'
+        0xE6, 0xE9,
+        0xA0, 0x20, 0x60, 0x00, 0x00, // mov al, [0x6020] entry low byte
+        0xE6, 0xE9,
+        0xA0, 0x40, 0x60, 0x00, 0x00, // mov al, [0x6040] gpu_mmio_base low byte
+        0xE6, 0xE9,
+        0xF4,
+    ]
+}
+
+fn build_gpu_mmio_payload() -> Vec<u8> {
+    // POC: 2 Frames/2 Doorbells -> beweist Mid-Run-Servicing.
+    fn t3(op: u32, count: u32) -> u32 { (1u32<<30) | ((count & 0x3fff) << 16) | ((op & 0xff) << 8) }
+    let green: u32 = u32::from_le_bytes([0x20,0x60,0x20,0xff]);
+    let white: u32 = u32::from_le_bytes([0xf0,0xf0,0xf0,0xff]);
+    let red: u32 = u32::from_le_bytes([0xd0,0x30,0x30,0xff]);
+    let blue: u32 = u32::from_le_bytes([0x30,0x60,0xd0,0xff]);
+    let cmds1: Vec<u32> = vec![
+        t3(0x10,1), green,
+        t3(0x11,5), 20,20,120,80, white,
+        t3(0x11,5), 60,50,40,30, red,
+        t3(0x20,0),
+    ];
+    let cmds2: Vec<u32> = vec![
+        t3(0x11,5), 10,10,30,30, blue,
+        t3(0x20,0),
+        t3(0x30,1), 0x77, // FENCE(0x77)
+    ];
+    let mut code: Vec<u8> = Vec::new();
+    let mov_eax = |code: &mut Vec<u8>, v: u32| { code.push(0xB8); code.extend_from_slice(&v.to_le_bytes()); };
+    let mov_abs_eax = |code: &mut Vec<u8>, addr: u32| { code.push(0xA3); code.extend_from_slice(&addr.to_le_bytes()); };
+    // cmd buffer 1 @ 0x3000
+    for (i, dw) in cmds1.iter().enumerate() { mov_eax(&mut code, *dw); mov_abs_eax(&mut code, 0x3000 + (i as u32)*4); }
+    // cmd buffer 2 @ 0x3400
+    for (i, dw) in cmds2.iter().enumerate() { mov_eax(&mut code, *dw); mov_abs_eax(&mut code, 0x3400 + (i as u32)*4); }
+    // submit 1
+    mov_eax(&mut code, 0x3000); mov_abs_eax(&mut code, 0x0002_0000);
+    mov_eax(&mut code, 0);      mov_abs_eax(&mut code, 0x0002_0004);
+    mov_eax(&mut code, cmds1.len() as u32); mov_abs_eax(&mut code, 0x0002_0008);
+    mov_eax(&mut code, 1);      mov_abs_eax(&mut code, 0x0002_000C);
+    // submit 2
+    mov_eax(&mut code, 0x3400); mov_abs_eax(&mut code, 0x0002_0000);
+    mov_eax(&mut code, 0);      mov_abs_eax(&mut code, 0x0002_0004);
+    mov_eax(&mut code, cmds2.len() as u32); mov_abs_eax(&mut code, 0x0002_0008);
+    mov_eax(&mut code, 1);      mov_abs_eax(&mut code, 0x0002_000C);
+    // read completed_fence -> debugcon (low byte, expect 0x77)
+    code.push(0xA1); code.extend_from_slice(&0x0002_0038u32.to_le_bytes()); // mov eax,[abs]
+    code.push(0xE6); code.push(0xE9); // out 0xE9, al
+    code.push(0xF4); // hlt
     code
+}
+
+fn build_syscall_smoke_payload() -> Vec<u8> {
+    let mut a = super::guest_sdk::GuestAsm::new();
+    // Alloc(size=0x20, align=0x10) op=1
+    a.mov_eax_imm32(0x20).out_imm8_eax(0xE1); // arg0
+    a.mov_eax_imm32(0x10).out_imm8_eax(0xE2); // arg1
+    a.mov_eax_imm32(1).out_imm8_eax(0xE0); // op
+    a.in_al_imm8(0xE4); // status
+    a.debugcon_emit_al();
+
+    // CreateEvent(auto_reset=0) op=4
+    a.mov_eax_imm32(0).out_imm8_eax(0xE1);
+    a.mov_eax_imm32(4).out_imm8_eax(0xE0);
+    a.in_eax_imm8(0xE0); // result = handle
+    a.mov_m32_abs_eax(0x5000);
+    a.in_al_imm8(0xE4); // status
+    a.debugcon_emit_al();
+
+    // SetEvent(handle) op=5
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(0xE1);
+    a.mov_eax_imm32(5).out_imm8_eax(0xE0);
+    a.in_al_imm8(0xE4);
+    a.debugcon_emit_al();
+
+    a.hlt();
+    a.into_bytes()
+}
+
+/// Vertikaler Slice: Guest -> Kernel(Syscalls) -> Output (DebugCon + Framebuffer).
+fn build_kernel_hello_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // 1) Kernel: Heap alloc
+    a.syscall_call_status(SYSCALL_OP_ALLOC, 0x100, 0x10);
+    a.debugcon_emit_al(); // status
+
+    // 2) Kernel: CreateEvent
+    a.syscall_set_arg0(0);
+    a.syscall_invoke(SYSCALL_OP_CREATE_EVENT);
+    a.syscall_read_result_eax();
+    a.mov_m32_abs_eax(0x5000); // handle
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // 3) WaitEventPoll (expect not signaled => 1)
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1
+
+    // 4) SetEvent(handle)
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_SET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // 5) WaitEventPoll (expect signaled => 0)
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 0
+
+    // 6) Semaphore: create(0,2), release(+1), wait_poll(acquire), wait_poll(empty)
+    a.syscall_set_arg0(0);
+    a.syscall_set_arg1(2);
+    a.syscall_invoke(SYSCALL_OP_CREATE_SEMAPHORE);
+    a.syscall_read_result_eax();
+    a.mov_m32_abs_eax(0x5004);
+    a.mov_eax_m32_abs(0x5004);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_set_arg1(1);
+    a.syscall_invoke(SYSCALL_OP_RELEASE_SEMAPHORE);
+    a.mov_eax_m32_abs(0x5004);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_WAIT_SEMAPHORE_POLL);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 0 acquired
+    a.mov_eax_m32_abs(0x5004);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_WAIT_SEMAPHORE_POLL);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1 empty
+
+    // 7) Lifecycle: ResetEvent + CloseHandle + invalid-handle error path
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_RESET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_WAIT_EVENT_POLL);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1 (reset)
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.mov_eax_m32_abs(0x5000);
+    a.out_imm8_eax(SYSCALL_PORT_ARG0);
+    a.syscall_invoke(SYSCALL_OP_SET_EVENT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 1 (invalid handle)
+
+    // 8) Output: DebugCon text
+    a.debugcon_print("KERNEL OK\n");
+
+    // 8) Output: kleines Framebuffer (16x16) füllen und presenten
+    for row in 0..16u32 {
+        let addr = 0x4000 + row * 64;
+        a.mov_edi_imm32(addr)
+            .mov_ecx_imm32(16)
+            .mov_eax_imm32(0xff22_8844)
+            .rep_stosd();
+    }
+    a.mov_eax_imm32(0xffff_ff00);
+    a.mov_m32_abs_eax(0x4000);
+    a.present_configure_rgba8(0x4000, 16, 16, 64)
+        .present_trigger()
+        .hlt();
+    a.into_bytes()
 }
 
 fn write_u64(ram: &mut [u8], offset: usize, value: u64) {
@@ -246,7 +498,10 @@ mod tests {
 
     #[test]
     fn hypercall_payload_ist_erwartet() {
-        assert_eq!(PAYLOAD_FLAT32_HYPERCALL, &[0xb8, 0x37, 0x13, 0x00, 0x00, 0x0f, 0x01, 0xc1, 0xf4]);
+        assert_eq!(
+            PAYLOAD_FLAT32_HYPERCALL,
+            &[0xb8, 0x37, 0x13, 0x00, 0x00, 0x0f, 0x01, 0xc1, 0xf4]
+        );
     }
 
     #[test]
@@ -271,7 +526,10 @@ mod tests {
     fn debugcall_arg_payload_ist_erwartet() {
         assert_eq!(
             PAYLOAD_FLAT32_DEBUGCALL_ARG,
-            &[0xb8, 0x41, 0x00, 0x00, 0x00, 0xe7, 0xfc, 0xb0, 0x03, 0xe6, 0xfd, 0xe4, 0xfd, 0xe6, 0xe9, 0xf4]
+            &[
+                0xb8, 0x41, 0x00, 0x00, 0x00, 0xe7, 0xfc, 0xb0, 0x03, 0xe6, 0xfd, 0xe4, 0xfd, 0xe6,
+                0xe9, 0xf4
+            ]
         );
     }
 
@@ -282,7 +540,9 @@ mod tests {
         // Letzte Instruktion: mov dword [0x00010000], 1 ; hlt
         assert_eq!(
             &payload[payload.len() - 11..],
-            &[0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4]
+            &[
+                0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4
+            ]
         );
     }
 
@@ -290,7 +550,10 @@ mod tests {
     fn flat32_setup_schreibt_nur_code() {
         let mut ram = vec![0u8; RAM_SIZE];
         setup(&mut ram, GuestMode::Flat32Mmio);
-        assert_eq!(&ram[CODE..CODE + PAYLOAD_FLAT32_MMIO.len()], PAYLOAD_FLAT32_MMIO);
+        assert_eq!(
+            &ram[CODE..CODE + PAYLOAD_FLAT32_MMIO.len()],
+            PAYLOAD_FLAT32_MMIO
+        );
         assert_eq!(&ram[PML4..PML4 + 8], &[0u8; 8]);
     }
 
@@ -298,16 +561,30 @@ mod tests {
     fn long64_setup_schreibt_page_tables() {
         let mut ram = vec![0u8; RAM_SIZE];
         setup(&mut ram, GuestMode::Long64Mmio);
-        assert_eq!(u64::from_le_bytes(ram[PML4..PML4 + 8].try_into().unwrap()), (PDPT as u64) | 0x63);
-        assert_eq!(u64::from_le_bytes(ram[PDPT..PDPT + 8].try_into().unwrap()), (PD as u64) | 0x63);
-        assert_eq!(u64::from_le_bytes(ram[PD..PD + 8].try_into().unwrap()), 0xe3);
-        assert_eq!(&ram[CODE..CODE + PAYLOAD_LONG64_MMIO.len()], PAYLOAD_LONG64_MMIO);
+        assert_eq!(
+            u64::from_le_bytes(ram[PML4..PML4 + 8].try_into().unwrap()),
+            (PDPT as u64) | 0x63
+        );
+        assert_eq!(
+            u64::from_le_bytes(ram[PDPT..PDPT + 8].try_into().unwrap()),
+            (PD as u64) | 0x63
+        );
+        assert_eq!(
+            u64::from_le_bytes(ram[PD..PD + 8].try_into().unwrap()),
+            0xe3
+        );
+        assert_eq!(
+            &ram[CODE..CODE + PAYLOAD_LONG64_MMIO.len()],
+            PAYLOAD_LONG64_MMIO
+        );
     }
 
     #[test]
     fn framebuffer_padded_payload_setzt_pitch_256() {
         let payload = build_framebuffer_payload_with_pitch(256, 256);
-        assert!(payload.ends_with(&[0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4]));
+        assert!(payload.ends_with(&[
+            0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0xf4
+        ]));
         // Pitch-Register write: mov dword [0x00010014], 256
         let needle = [0xC7, 0x05, 0x14, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00];
         assert!(payload.windows(needle.len()).any(|w| w == needle));
@@ -331,5 +608,19 @@ mod tests {
         assert!(payload.windows(read_ctrl.len()).any(|w| w == read_ctrl));
         assert!(payload.windows(read_pitch.len()).any(|w| w == read_pitch));
         assert_eq!(*payload.last().unwrap(), 0xF4);
+    }
+
+    #[test]
+    fn sdk_builder_erzeugt_gleiche_debugcall_payloads() {
+        use super::super::guest_sdk::{DEBUGCALL_ECHO_ARG, DEBUGCALL_GET_API_VERSION, GuestAsm};
+
+        let mut abi = GuestAsm::new();
+        abi.debugcall_and_emit_al(DEBUGCALL_GET_API_VERSION).hlt();
+        assert_eq!(abi.bytes(), PAYLOAD_FLAT32_DEBUGCALL_ABI);
+
+        let mut arg = GuestAsm::new();
+        arg.debugcall_with_arg0_and_emit_al(DEBUGCALL_ECHO_ARG, 0x41)
+            .hlt();
+        assert_eq!(arg.bytes(), PAYLOAD_FLAT32_DEBUGCALL_ARG);
     }
 }

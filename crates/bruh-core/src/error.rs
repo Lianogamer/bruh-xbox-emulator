@@ -8,9 +8,13 @@ pub enum Error {
     OutOfBounds { addr: u64, len: u64 },
     Unsupported(&'static str),
     Backend(&'static str),
+    BackendDetail(String),
     Io(&'static str),
     Parse(&'static str),
     Hresult { api: &'static str, code: i32 },
+    InvalidHandle,
+    WrongObjectType,
+    KeyRequired(&'static str),
 }
 
 pub type Result<T> = core::result::Result<T, Error>;
@@ -25,11 +29,15 @@ impl fmt::Display for Error {
             }
             Self::Unsupported(what) => write!(f, "nicht implementiert: {what}"),
             Self::Backend(what) => write!(f, "Backend-Fehler: {what}"),
+            Self::BackendDetail(what) => write!(f, "Backend-Fehler: {what}"),
             Self::Io(what) => write!(f, "IO-Fehler: {what}"),
             Self::Parse(what) => write!(f, "Parse-Fehler: {what}"),
             Self::Hresult { api, code } => {
                 write!(f, "{api} fehlgeschlagen: HRESULT 0x{:08x}", *code as u32)
             }
+            Self::InvalidHandle => write!(f, "ungueltiges Handle"),
+            Self::WrongObjectType => write!(f, "falscher Objekttyp"),
+            Self::KeyRequired(what) => write!(f, "key required: {what}"),
         }
     }
 }

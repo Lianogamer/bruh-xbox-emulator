@@ -4,3 +4,4 @@ Cargo.lock
 *.bmp
 *.bin
 .env
+fuzz/target/

@@ -2,8 +2,8 @@
 //! Layouts stammen aus WinHvPlatformDefs.h (Windows SDK 10.0.26100.0).
 //! Die DLL wird zur Laufzeit geladen, damit der Build keine winhvplatform.lib braucht.
 
-use std::ffi::{c_char, c_void, CStr};
-use std::mem::{size_of, transmute_copy, MaybeUninit};
+use std::ffi::{CStr, c_char, c_void};
+use std::mem::{MaybeUninit, size_of, transmute_copy};
 
 use bruh_core::{Error, Result};
 
@@ -80,7 +80,9 @@ impl WhvRunVpExitContext {
     }
 
     pub(super) fn data_bytes(&self) -> &[u8] {
-        unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast::<u8>(), size_of::<[u64; 22]>()) }
+        unsafe {
+            std::slice::from_raw_parts(self.data.as_ptr().cast::<u8>(), size_of::<[u64; 22]>())
+        }
     }
 }
 
@@ -91,25 +93,16 @@ pub(super) type FnSetupPartition = unsafe extern "system" fn(*mut c_void) -> Hr;
 pub(super) type FnDeletePartition = unsafe extern "system" fn(*mut c_void) -> Hr;
 pub(super) type FnSetPartitionProperty =
     unsafe extern "system" fn(*mut c_void, u32, *const c_void, u32) -> Hr;
-pub(super) type FnMapGpaRange = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, u64, u32) -> Hr;
+pub(super) type FnMapGpaRange =
+    unsafe extern "system" fn(*mut c_void, *mut c_void, u64, u64, u32) -> Hr;
 pub(super) type FnUnmapGpaRange = unsafe extern "system" fn(*mut c_void, u64, u64) -> Hr;
 pub(super) type FnCreateVp = unsafe extern "system" fn(*mut c_void, u32, u32) -> Hr;
 pub(super) type FnDeleteVp = unsafe extern "system" fn(*mut c_void, u32) -> Hr;
 pub(super) type FnRunVp = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32) -> Hr;
-pub(super) type FnSetRegs = unsafe extern "system" fn(
-    *mut c_void,
-    u32,
-    *const u32,
-    u32,
-    *const WhvRegisterValue,
-) -> Hr;
-pub(super) type FnGetRegs = unsafe extern "system" fn(
-    *mut c_void,
-    u32,
-    *const u32,
-    u32,
-    *mut WhvRegisterValue,
-) -> Hr;
+pub(super) type FnSetRegs =
+    unsafe extern "system" fn(*mut c_void, u32, *const u32, u32, *const WhvRegisterValue) -> Hr;
+pub(super) type FnGetRegs =
+    unsafe extern "system" fn(*mut c_void, u32, *const u32, u32, *mut WhvRegisterValue) -> Hr;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -147,6 +140,22 @@ pub(super) const REG_RBP: u32 = 0x0000_0005;
 pub(super) const REG_RSI: u32 = 0x0000_0006;
 #[allow(dead_code)]
 pub(super) const REG_RDI: u32 = 0x0000_0007;
+#[allow(dead_code)]
+pub(super) const REG_R8: u32 = 0x0000_0008;
+#[allow(dead_code)]
+pub(super) const REG_R9: u32 = 0x0000_0009;
+#[allow(dead_code)]
+pub(super) const REG_R10: u32 = 0x0000_000A;
+#[allow(dead_code)]
+pub(super) const REG_R11: u32 = 0x0000_000B;
+#[allow(dead_code)]
+pub(super) const REG_R12: u32 = 0x0000_000C;
+#[allow(dead_code)]
+pub(super) const REG_R13: u32 = 0x0000_000D;
+#[allow(dead_code)]
+pub(super) const REG_R14: u32 = 0x0000_000E;
+#[allow(dead_code)]
+pub(super) const REG_R15: u32 = 0x0000_000F;
 pub(super) const REG_RIP: u32 = 0x0000_0010;
 pub(super) const REG_RFLAGS: u32 = 0x0000_0011;
 pub(super) const REG_ES: u32 = 0x0000_0012;
@@ -163,7 +172,14 @@ pub(super) const REG_CR4: u32 = 0x0000_001F;
 pub(super) const REG_EFER: u32 = 0x0000_2001;
 
 pub(super) unsafe fn alloc_ram(size: usize) -> Option<*mut c_void> {
-    let ptr = unsafe { VirtualAlloc(std::ptr::null_mut(), size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+    let ptr = unsafe {
+        VirtualAlloc(
+            std::ptr::null_mut(),
+            size,
+            MEM_COMMIT | MEM_RESERVE,
+            PAGE_READWRITE,
+        )
+    };
     (!ptr.is_null()).then_some(ptr)
 }
 
@@ -234,12 +250,7 @@ impl WhpxApi {
         let mut written = 0u32;
         check(
             unsafe {
-                (api.get_capability)(
-                    1,
-                    features.as_mut_ptr().cast::<c_void>(),
-                    8,
-                    &mut written,
-                )
+                (api.get_capability)(1, features.as_mut_ptr().cast::<c_void>(), 8, &mut written)
             },
             "WHvGetCapability",
         )?;

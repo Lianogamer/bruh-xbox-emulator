@@ -1,9 +1,26 @@
-//! Hypervisor-/Kernel-Modell. Numerische Hypercall-IDs sind noch nicht verifiziert
-//! (docs/research.md, Frage 1) — deshalb lehnt der Dispatcher zunächst alles ab.
+//! Hypervisor-/Kernel-Modell (Phase 2 Skelett).
+//!
+//! Enthält:
+//! - symbolische Hypercall-IDs (noch nicht verifiziert)
+//! - minimales Objektmodell (Handles, Threads, Events, Semaphores)
+//! - einfachen Guest-Heap (Bump-Allocator)
+//! - symbolischen Syscall-Dispatch für frühe Tests
+
+pub mod device;
+pub mod heap;
+pub mod object;
+pub mod syscall;
 
 use bruh_core::{Error, Result};
 
 pub use bruh_core::{GuestPhys, GuestVirt};
+pub use device::{SyscallDevice, SyscallOp};
+pub use heap::GuestHeap;
+pub use object::{
+    AddressSpaceObject, EventObject, Handle, KernelObject, ObjectKind, ObjectTable,
+    SemaphoreObject, ThreadObject, VfsMountObject,
+};
+pub use syscall::{BootInfo, KernelState, MountInfo, Syscall, SyscallResult};
 
 /// Symbolische Hypercalls, die das Game-OS später benötigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

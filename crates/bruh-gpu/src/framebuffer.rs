@@ -32,7 +32,10 @@ impl Framebuffer {
         if pixels.len() != expected {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("RGBA-Puffer hat {} Bytes, erwartet {expected}", pixels.len()),
+                format!(
+                    "RGBA-Puffer hat {} Bytes, erwartet {expected}",
+                    pixels.len()
+                ),
             ));
         }
         Ok(Self {
@@ -44,7 +47,10 @@ impl Framebuffer {
 
     pub fn from_scanout(scanout: crate::Scanout, bytes: Vec<u8>) -> io::Result<Self> {
         if scanout.width == 0 || scanout.height == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Scanout-Größe ist 0"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Scanout-Größe ist 0",
+            ));
         }
         let row_bytes = scanout
             .width
@@ -53,14 +59,20 @@ impl Framebuffer {
         if scanout.pitch_bytes < row_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("Pitch zu klein (pitch={}, benötigt mindestens {})", scanout.pitch_bytes, row_bytes),
+                format!(
+                    "Pitch zu klein (pitch={}, benötigt mindestens {})",
+                    scanout.pitch_bytes, row_bytes
+                ),
             ));
         }
         let expected = scanout.byte_len();
         if bytes.len() != expected {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("Scanout-Puffer hat {} Bytes, erwartet {expected}", bytes.len()),
+                format!(
+                    "Scanout-Puffer hat {} Bytes, erwartet {expected}",
+                    bytes.len()
+                ),
             ));
         }
         if scanout.pitch_bytes == row_bytes {
@@ -71,7 +83,10 @@ impl Framebuffer {
             let start = y * (scanout.pitch_bytes as usize);
             let end = start + (row_bytes as usize);
             let row = bytes.get(start..end).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "Scanout-Zeile außerhalb des Puffers")
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Scanout-Zeile außerhalb des Puffers",
+                )
             })?;
             pixels.extend_from_slice(row);
         }
@@ -193,7 +208,10 @@ mod tests {
         let scanout = Scanout::rgba8(GuestPhys::new(0x4000), 2, 2);
         assert!(Framebuffer::from_scanout(scanout, vec![0; 16]).is_ok());
         assert!(Framebuffer::from_scanout(scanout, vec![0; 15]).is_err());
-        let bad_pitch = Scanout { pitch_bytes: 4, ..scanout }; // kleiner als row_bytes
+        let bad_pitch = Scanout {
+            pitch_bytes: 4,
+            ..scanout
+        }; // kleiner als row_bytes
         assert!(Framebuffer::from_scanout(bad_pitch, vec![0; 8]).is_err());
     }
 
@@ -202,7 +220,12 @@ mod tests {
         use crate::Scanout;
         use bruh_core::GuestPhys;
         // width=2 (8 bytes/row), pitch=12 (4 bytes padding pro Zeile), height=2
-        let scanout = Scanout { gpa: GuestPhys::new(0x4000), width: 2, height: 2, pitch_bytes: 12 };
+        let scanout = Scanout {
+            gpa: GuestPhys::new(0x4000),
+            width: 2,
+            height: 2,
+            pitch_bytes: 12,
+        };
         let mut bytes = vec![0u8; 24];
         // row 0: zwei Pixel
         bytes[0..4].copy_from_slice(&[1, 2, 3, 255]);

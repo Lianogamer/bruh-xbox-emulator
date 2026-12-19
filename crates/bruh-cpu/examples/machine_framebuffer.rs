@@ -7,9 +7,9 @@ fn main() {
 
     use bruh_core::bus::{Bus, PresentMmio};
     use bruh_cpu::{
+        Backend,
         machine::Machine,
         whpx::{WhpxBackend, WhpxGuestMode},
-        Backend,
     };
     use bruh_gpu::framebuffer::Framebuffer;
 

@@ -1,7 +1,7 @@
-//! Package-Erkennung. Echtes XEX/XVC-Parsing folgt in Phase 5 und benötigt
-//! ausschließlich vom Nutzer bereitgestellte Keys.
+//! Package-Erkennung/Inspektion (read-only). Keine Keys/Firmware/Spiele im Repo.
+//! Nutzer stellt Dateien/Keys lokal bereit.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bruh_core::{Error, Result};
 
@@ -26,27 +26,826 @@ pub struct TitlePackage {
     pub size: u64,
 }
 
-/// Erkennt das Format allein an der Dateiendung — kein Parsing, keine Keys.
+/// Ergebnis einer reinen Header/Magic-Inspektion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderInfo {
+    pub format: Option<PackageFormat>,
+    pub magic: Option<[u8; 4]>,
+    pub notes: Vec<String>,
+}
+
+/// Abstraktion für nutzerbereitgestellte Schlüssel (nie im Repo).
+pub trait KeyProvider {
+    fn locate(&self, format: PackageFormat) -> Result<KeyLocation>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyLocation {
+    Missing,
+    /// Pfad wurde vom Nutzer bereitgestellt (Inhalt wird nicht gelesen/logged).
+    Path(PathBuf),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EnvKeyProvider {
+    pub xex_key_path: Option<PathBuf>,
+    pub xvc_key_path: Option<PathBuf>,
+}
+
+impl EnvKeyProvider {
+    /// Liest nur Pfad-Variablen aus der Umgebung (keine Key-Inhalte).
+    pub fn from_env() -> Self {
+        Self {
+            xex_key_path: std::env::var_os("BRUH_XEX_KEY").map(PathBuf::from),
+            xvc_key_path: std::env::var_os("BRUH_XVC_KEY").map(PathBuf::from),
+        }
+    }
+}
+
+impl KeyProvider for EnvKeyProvider {
+    fn locate(&self, format: PackageFormat) -> Result<KeyLocation> {
+        let p = match format {
+            PackageFormat::Xex => self.xex_key_path.clone(),
+            PackageFormat::Xvc => self.xvc_key_path.clone(),
+            PackageFormat::RawHomebrew => return Ok(KeyLocation::Missing),
+        };
+        Ok(match p {
+            Some(path) => KeyLocation::Path(path),
+            None => KeyLocation::Missing,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPurpose {
+    XexDecrypt,
+    XvcDecrypt,
+}
+
+impl KeyPurpose {
+    pub fn for_format(format: PackageFormat) -> Option<Self> {
+        match format {
+            PackageFormat::Xex => Some(Self::XexDecrypt),
+            PackageFormat::Xvc => Some(Self::XvcDecrypt),
+            PackageFormat::RawHomebrew => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self { Self::XexDecrypt => "xex-decrypt", Self::XvcDecrypt => "xvc-decrypt" }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyAuditEvent {
+    pub purpose: &'static str,
+    pub source: &'static str,
+    pub status: &'static str,
+    pub path_redacted: String,
+    pub file_size: Option<u64>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct KeyVault {
+    pub xex_key_path: Option<PathBuf>,
+    pub xvc_key_path: Option<PathBuf>,
+    pub source_xex: &'static str,
+    pub source_xvc: &'static str,
+}
+
+impl KeyVault {
+    pub fn from_env() -> Self {
+        let xex = std::env::var_os("BRUH_XEX_KEY").map(PathBuf::from);
+        let xvc = std::env::var_os("BRUH_XVC_KEY").map(PathBuf::from);
+        Self {
+            source_xex: if xex.is_some() { "env:BRUH_XEX_KEY" } else { "none" },
+            source_xvc: if xvc.is_some() { "env:BRUH_XVC_KEY" } else { "none" },
+            xex_key_path: xex,
+            xvc_key_path: xvc,
+        }
+    }
+
+    pub fn with_paths(xex_key_path: Option<PathBuf>, xvc_key_path: Option<PathBuf>) -> Self {
+        Self {
+            source_xex: if xex_key_path.is_some() { "explicit" } else { "none" },
+            source_xvc: if xvc_key_path.is_some() { "explicit" } else { "none" },
+            xex_key_path,
+            xvc_key_path,
+        }
+    }
+
+    fn locate_purpose(&self, purpose: KeyPurpose) -> (Option<PathBuf>, &'static str) {
+        match purpose {
+            KeyPurpose::XexDecrypt => (self.xex_key_path.clone(), self.source_xex),
+            KeyPurpose::XvcDecrypt => (self.xvc_key_path.clone(), self.source_xvc),
+        }
+    }
+
+    pub fn status(&self, purpose: KeyPurpose) -> KeyAuditEvent {
+        let (path, source) = self.locate_purpose(purpose);
+        match path {
+            None => KeyAuditEvent {
+                purpose: purpose.as_str(),
+                source,
+                status: "missing",
+                path_redacted: "<none>".into(),
+                file_size: None,
+                note: "kein Nutzer-Key konfiguriert (erwartet; keine Keys im Repo)".into(),
+            },
+            Some(p) => {
+                let redacted = redact_path(&p);
+                match std::fs::metadata(&p) {
+                    Ok(meta) => KeyAuditEvent {
+                        purpose: purpose.as_str(),
+                        source,
+                        status: "present",
+                        path_redacted: redacted,
+                        file_size: Some(meta.len()),
+                        note: "Key-Datei vorhanden (Inhalt nicht gelesen)".into(),
+                    },
+                    Err(_) => KeyAuditEvent {
+                        purpose: purpose.as_str(),
+                        source,
+                        status: "configured-but-unreadable",
+                        path_redacted: redacted,
+                        file_size: None,
+                        note: "Pfad konfiguriert, aber Datei nicht lesbar".into(),
+                    },
+                }
+            }
+        }
+    }
+
+    pub fn audit_all(&self) -> Vec<KeyAuditEvent> {
+        vec![self.status(KeyPurpose::XexDecrypt), self.status(KeyPurpose::XvcDecrypt)]
+    }
+}
+
+impl KeyProvider for KeyVault {
+    fn locate(&self, format: PackageFormat) -> Result<KeyLocation> {
+        let p = match format {
+            PackageFormat::Xex => self.xex_key_path.clone(),
+            PackageFormat::Xvc => self.xvc_key_path.clone(),
+            PackageFormat::RawHomebrew => return Ok(KeyLocation::Missing),
+        };
+        Ok(match p {
+            Some(path) => KeyLocation::Path(path),
+            None => KeyLocation::Missing,
+        })
+    }
+}
+
+fn redact_path(path: &Path) -> String {
+    // Keine vollständigen Nutzerpfade im Audit-Log erzwingen: nur Dateiname + Elternmarker.
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("<key>");
+    format!("<redacted>/{}", name)
+}
+
+pub fn append_audit_log(path: &Path, events: &[KeyAuditEvent]) -> Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)
+        .map_err(|_| Error::Io("Audit-Log nicht schreibbar"))?;
+    for e in events {
+        let line = format!(
+            "{{\"purpose\":\"{}\",\"source\":\"{}\",\"status\":\"{}\",\"path_redacted\":\"{}\",\"file_size\":{},\"note\":\"{}\"}}\n",
+            e.purpose,
+            e.source,
+            e.status,
+            e.path_redacted.replace('\\', "/").replace('"', "'"),
+            e.file_size.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+            e.note.replace('"', "'")
+        );
+        f.write_all(line.as_bytes()).map_err(|_| Error::Io("Audit-Log nicht schreibbar"))?;
+    }
+    Ok(())
+}
+
+/// Reine Endungserkennung (fuzzbar, kein IO).
+pub fn detect_format_from_extension(ext: &str) -> Result<(PackageFormat, KeySource)> {
+    let ext = ext.to_ascii_lowercase();
+    match ext.as_str() {
+        "xex" => Ok((PackageFormat::Xex, KeySource::Missing)),
+        "xvc" => Ok((PackageFormat::Xvc, KeySource::Missing)),
+        "bin" | "elf" => Ok((PackageFormat::RawHomebrew, KeySource::NotRequired)),
+        _ => Err(Error::Unsupported("unbekannte Package-Endung")),
+    }
+}
+
+/// Reine Magic-Erkennung aus den ersten Bytes (fuzzbar, kein IO).
+pub fn detect_format_from_magic(bytes: &[u8]) -> HeaderInfo {
+    let mut notes = Vec::new();
+    let magic = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok());
+    let format = match magic {
+        Some(m) if &m == b"XEX2" => {
+            notes.push("XEX2-Magic erkannt".to_string());
+            Some(PackageFormat::Xex)
+        }
+        Some(m) if &m == b"XEX1" => {
+            notes.push("XEX1-Magic erkannt (alt)".to_string());
+            Some(PackageFormat::Xex)
+        }
+        Some(m) if &m == b"XVCP" || &m == b"XVC2" => {
+            notes.push("XVC-Magic erkannt (vorläufig)".to_string());
+            Some(PackageFormat::Xvc)
+        }
+        Some(m) if &m == b"\x7fELF" => {
+            notes.push("ELF-Magic erkannt".to_string());
+            Some(PackageFormat::RawHomebrew)
+        }
+        Some(_) => {
+            notes.push("unbekannte Magic".to_string());
+            None
+        }
+        None => {
+            notes.push("zu wenige Bytes für Magic".to_string());
+            None
+        }
+    };
+    HeaderInfo {
+        format,
+        magic,
+        notes,
+    }
+}
+
+/// Liest die ersten N Bytes (read-only).
+pub fn read_header_bytes(path: &Path, max_len: usize) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|_| Error::Io("Datei nicht lesbar"))?;
+    let mut buf = vec![0u8; max_len];
+    let n = f
+        .read(&mut buf)
+        .map_err(|_| Error::Io("Datei nicht lesbar"))?;
+    buf.truncate(n);
+    Ok(buf)
+}
+
+/// Erkennt Format über Magic (wenn möglich), sonst Endung. Keine Keys gelesen.
 pub fn inspect(path: &Path) -> Result<TitlePackage> {
     let metadata = std::fs::metadata(path).map_err(|_| Error::Io("Datei nicht lesbar"))?;
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
 
-    let (format, key_source) = match ext.as_str() {
-        "xex" => (PackageFormat::Xex, KeySource::Missing),
-        "xvc" => (PackageFormat::Xvc, KeySource::Missing),
-        "bin" | "elf" => (PackageFormat::RawHomebrew, KeySource::NotRequired),
-        _ => return Err(Error::Unsupported("unbekannte Package-Endung")),
+    let magic_info = read_header_bytes(path, 64)
+        .map(|b| detect_format_from_magic(&b))
+        .unwrap_or_else(|_| HeaderInfo {
+            format: None,
+            magic: None,
+            notes: vec![],
+        });
+
+    let (format, mut key_source) = if let Some(fmt) = magic_info.format {
+        let ks = match fmt {
+            PackageFormat::RawHomebrew => KeySource::NotRequired,
+            PackageFormat::Xex | PackageFormat::Xvc => KeySource::Missing,
+        };
+        (fmt, ks)
+    } else {
+        detect_format_from_extension(ext)?
     };
+
+    // KeyProvider-Hook (nur Lokalisierung, kein Lesen)
+    if matches!(format, PackageFormat::Xex | PackageFormat::Xvc) {
+        let vault = KeyVault::from_env();
+        if let Ok(KeyLocation::Path(_)) = vault.locate(format) {
+            key_source = KeySource::UserProvided;
+        }
+    }
 
     Ok(TitlePackage {
         format,
         key_source,
         size: metadata.len(),
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ImageSummary {
+    pub image_type: Option<String>,
+    pub entry: Option<u64>,
+    pub header_size: Option<u32>,
+    pub image_size: Option<u32>,
+    pub sections: Vec<String>,
+    pub imports: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Strukturierter XEX2-Header (read-only, best-effort, keine Entschlüsselung).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Xex2Header {
+    pub magic: [u8; 4],
+    pub module_flags: u32,
+    pub pe_data_offset: u32,
+    pub security_offset: u32,
+    pub optional_header_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XexSecurityInfo {
+    pub header_size: Option<u32>,
+    pub image_size: Option<u32>,
+    pub rsa_signature_size: Option<u32>,
+    pub image_info_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XexOptionalHeaderEntry {
+    pub key_raw: u32,
+    pub id: u32,
+    pub value_u32: u32,
+    pub value_u64: Option<u64>,
+    pub annotation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XexIndex {
+    pub header: Option<Xex2Header>,
+    pub security: Option<XexSecurityInfo>,
+    pub optional_headers: Vec<XexOptionalHeaderEntry>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XvcIndex {
+    pub magic: Option<[u8; 4]>,
+    pub notes: Vec<String>,
+    pub recognized_fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageIndex {
+    Xex2(XexIndex),
+    Xvc(XvcIndex),
+    Elf { summary: ImageSummary },
+    Unknown,
+}
+
+impl Default for ImageIndex {
+    fn default() -> Self { Self::Unknown }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VfsMount {
+    pub kind: String,
+    pub source: String,
+    pub target: String,
+    pub read_only: bool,
+    pub requires_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MountPlan {
+    pub mounts: Vec<VfsMount>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BootPlan {
+    pub format: Option<PackageFormat>,
+    pub entry: Option<u64>,
+    pub image_base: Option<u64>,
+    pub image_size: Option<u64>,
+    pub requires_key: bool,
+    pub imports: Vec<String>,
+    pub segments: Vec<LoadSegment>,
+    pub mount_plan: MountPlan,
+    pub blockers: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+fn _read_u16_be(b: &[u8], off: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(b.get(off..off + 2)?.try_into().ok()?))
+}
+fn read_u32_be(b: &[u8], off: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(off..off + 4)?.try_into().ok()?))
+}
+fn read_u32_le(b: &[u8], off: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(off..off + 4)?.try_into().ok()?))
+}
+fn read_u64_le(b: &[u8], off: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(off..off + 8)?.try_into().ok()?))
+}
+fn read_u16_le(b: &[u8], off: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(b.get(off..off + 2)?.try_into().ok()?))
+}
+
+fn xex_optional_id_name(id: u32) -> &'static str {
+    match id {
+        0x0002 => "resource_info",
+        0x0003 => "file_format_info",
+        0x0005 => "delta_patch_reference",
+        0x0080 => "bounding_path",
+        0x0081 => "device_id",
+        0x0100 => "original_base_address",
+        0x0101 => "entry_point",
+        0x0102 => "image_base_address",
+        0x0103 => "import_libraries",
+        0x0105 => "execution_id",
+        0x00FF => "original_pe_name",
+        0x0407 => "static_libraries",
+        0x0408 => "tls_info",
+        0x0409 => "default_stack_size",
+        _ => "unknown",
+    }
+}
+
+pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
+    if bytes.get(0..4) != Some(b"XEX2") && bytes.get(0..4) != Some(b"XEX1") {
+        return Err(Error::Parse("kein XEX-Magic"));
+    }
+    let mut idx = XexIndex::default();
+    let magic = <[u8;4]>::try_from(&bytes[0..4]).unwrap();
+    let module_flags = read_u32_be(bytes, 0x04).unwrap_or(0);
+    let pe_data_offset = read_u32_be(bytes, 0x08).unwrap_or(0);
+    let security_offset = read_u32_be(bytes, 0x10).unwrap_or(0);
+    let optional_header_count = read_u32_be(bytes, 0x14).unwrap_or(0);
+    idx.header = Some(Xex2Header { magic, module_flags, pe_data_offset, security_offset, optional_header_count });
+
+    let so = security_offset as usize;
+    let sec = XexSecurityInfo {
+        header_size: read_u32_be(bytes, so + 0x00),
+        image_size: read_u32_be(bytes, so + 0x04),
+        rsa_signature_size: read_u32_be(bytes, so + 0x08),
+        image_info_size: read_u32_be(bytes, so + 0x104),
+    };
+    if sec.header_size.is_none() || sec.image_size.is_none() {
+        idx.notes.push("SecurityInfo unvollständig (mehr Headerbytes nötig)".into());
+    }
+    idx.security = Some(sec);
+
+    let mut dir_off = 0x18usize;
+    for _ in 0..optional_header_count {
+        let key_raw = match read_u32_be(bytes, dir_off) { Some(v) => v, None => { idx.notes.push("Optional-Header-Verzeichnis abgeschnitten".into()); break; } };
+        let value_u32 = read_u32_be(bytes, dir_off + 4).unwrap_or(0);
+        let id = key_raw >> 8;
+        let kind = key_raw & 0xFF;
+        let mut annotation = format!("{} (kind=0x{kind:02x})", xex_optional_id_name(id));
+        // best-effort value interpretation
+        let mut value_u64 = None;
+        if kind == 0x01 {
+            value_u64 = Some(value_u32 as u64);
+        } else {
+            // many entries store an offset to a data block; first u32 often is size (best-effort)
+            let off = value_u32 as usize;
+            if let Some(sz) = read_u32_be(bytes, off) {
+                annotation.push_str(&format!(", data@0x{value_u32:x}, data_size=0x{sz:x}"));
+            } else {
+                annotation.push_str(&format!(", ptr_or_value=0x{value_u32:x}"));
+            }
+        }
+        idx.optional_headers.push(XexOptionalHeaderEntry { key_raw, id, value_u32, value_u64, annotation });
+        dir_off += 8;
+    }
+    idx.notes.push("Best-effort XEX-Index: nur Strukturfelder, keine Entschlüsselung/keine Keys".into());
+    Ok(idx)
+}
+
+pub fn parse_xvc_index(bytes: &[u8]) -> Result<XvcIndex> {
+    let magic = bytes.get(0..4).and_then(|s| <[u8;4]>::try_from(s).ok());
+    let mut idx = XvcIndex { magic, notes: vec![], recognized_fields: vec![] };
+    match magic {
+        Some(m) if &m == b"XVCP" || &m == b"XVC2" => {
+            idx.recognized_fields.push(format!("magic={}", String::from_utf8_lossy(&m)));
+            idx.notes.push("XVC-Container erkannt (vorläufig). Struktur nicht vollständig verifiziert.".into());
+            // conservative: record a couple of header dwords as raw fields if present
+            if let Some(v) = read_u32_be(bytes, 0x04) { idx.recognized_fields.push(format!("hdr_u32@0x04=0x{v:08x}")); }
+            if let Some(v) = read_u32_be(bytes, 0x08) { idx.recognized_fields.push(format!("hdr_u32@0x08=0x{v:08x}")); }
+            if let Some(v) = read_u32_be(bytes, 0x0c) { idx.recognized_fields.push(format!("hdr_u32@0x0c=0x{v:08x}")); }
+        }
+        _ => return Err(Error::Parse("kein XVC-Magic")),
+    }
+    idx.notes.push("Keine Entschlüsselung/keine Keys; nur read-only Container-Metadaten".into());
+    Ok(idx)
+}
+
+pub fn build_mount_plan(format: PackageFormat, source_name: &str) -> MountPlan {
+    match format {
+        PackageFormat::RawHomebrew => MountPlan {
+            mounts: vec![
+                VfsMount { kind: "host-file".into(), source: source_name.into(), target: "/homebrew/image".into(), read_only: true, requires_key: false },
+                VfsMount { kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false },
+            ],
+            notes: vec!["POC-Mountplan: nur Host-Pfade, kein Container-Decrypt".into()],
+        },
+        PackageFormat::Xex => MountPlan {
+            mounts: vec![
+                VfsMount { kind: "xex-image".into(), source: source_name.into(), target: "/title/image.xex".into(), read_only: true, requires_key: true },
+                VfsMount { kind: "title-root".into(), source: "<unresolved>".into(), target: "/title".into(), read_only: true, requires_key: true },
+            ],
+            notes: vec!["XEX-Mountplan vorläufig: echter Inhalt benötigt nutzerbereitgestellte Keys/Entschlüsselung (nicht im Repo)".into()],
+        },
+        PackageFormat::Xvc => MountPlan {
+            mounts: vec![
+                VfsMount { kind: "xvc-container".into(), source: source_name.into(), target: "/pkg".into(), read_only: true, requires_key: true },
+                VfsMount { kind: "xvc-content".into(), source: "<unresolved>".into(), target: "/title".into(), read_only: true, requires_key: true },
+            ],
+            notes: vec!["XVC-Mountplan vorläufig: Container-Metadaten only; Mount erst nach verifizierter Struktur + nutzerseitigen Keys".into()],
+        },
+    }
+}
+
+pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -> BootPlan {
+    match format {
+        PackageFormat::RawHomebrew => {
+            let mut plan = BootPlan { format: Some(format), requires_key: false, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            match parse_elf_load_plan(bytes) {
+                Ok(lp) => {
+                    plan.entry = lp.entry;
+                    plan.segments = lp.segments;
+                    plan.notes = lp.notes;
+                    plan.notes.push("Homebrew ELF Load-Plan (POC)".into());
+                }
+                Err(e) => {
+                    plan.blockers.push("elf-load-plan-unavailable".into());
+                    plan.notes.push(format!("ELF load plan unavailable: {e}"));
+                }
+            }
+            if plan.entry.is_none() { plan.blockers.push("missing-entry".into()); }
+            if plan.segments.is_empty() { plan.blockers.push("missing-load-segments".into()); }
+            plan
+        }
+        PackageFormat::Xex => {
+            let mut plan = BootPlan { format: Some(format), requires_key: true, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            match parse_xex2_index(bytes) {
+                Ok(idx) => {
+                    if let Some(sec) = &idx.security { plan.image_size = sec.image_size.map(|v| v as u64); }
+                    for oh in &idx.optional_headers {
+                        if oh.id == 0x0101 { plan.entry = Some(oh.value_u32 as u64); }
+                        if oh.id == 0x0102 { plan.image_base = Some(oh.value_u32 as u64); }
+                        if oh.id == 0x0103 { plan.imports.push(format!("import_libraries@0x{:x}", oh.value_u32)); }
+                    }
+                    plan.notes = idx.notes.clone();
+                    plan.notes.push("Boot-Plan ohne Entschlüsselung: Imports/Segmente nur teilweise aus Header ableitbar".into());
+                }
+                Err(e) => { plan.blockers.push("xex-index-parse-failed".into()); plan.notes.push(format!("XEX index parse failed: {e}")); }
+            }
+            plan.blockers.push("key-required".into());
+            plan.blockers.push("encrypted-image-unavailable".into());
+            if plan.entry.is_none() { plan.blockers.push("entry-unknown".into()); }
+            plan
+        }
+        PackageFormat::Xvc => {
+            let mut plan = BootPlan { format: Some(format), requires_key: true, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            match parse_xvc_index(bytes) {
+                Ok(idx) => { plan.notes = idx.notes; }
+                Err(e) => { plan.blockers.push("xvc-index-parse-failed".into()); plan.notes.push(format!("XVC index parse failed: {e}")); }
+            }
+            plan.blockers.push("key-required".into());
+            plan.blockers.push("container-not-verified".into());
+            plan.notes.push("XVC Boot-Plan vorläufig (Container-Metadaten only)".into());
+            plan
+        }
+    }
+}
+
+/// Best-effort XEX2-Header (read-only, ohne Entschlüsselung).
+pub fn parse_xex2_header(bytes: &[u8]) -> Result<ImageSummary> {
+    if bytes.get(0..4) != Some(b"XEX2") {
+        return Err(Error::Parse("kein XEX2-Magic"));
+    }
+    let mut s = ImageSummary {
+        image_type: Some("XEX2".into()),
+        ..Default::default()
+    };
+    if let Some(flags) = read_u32_be(bytes, 0x04) {
+        s.sections.push(format!("module_flags=0x{flags:08x}"));
+    }
+    if let Some(pe_off) = read_u32_be(bytes, 0x08) {
+        s.sections.push(format!("pe_data_offset=0x{pe_off:x}"));
+    }
+    if let Some(sec_off) = read_u32_be(bytes, 0x10) {
+        s.sections.push(format!("security_offset=0x{sec_off:x}"));
+    }
+    if let Some(count) = read_u32_be(bytes, 0x14) {
+        s.sections.push(format!("header_count={count}"));
+    }
+    if let Some(sec_off) = read_u32_be(bytes, 0x10) {
+        let so = sec_off as usize;
+        if let Some(hs) = read_u32_be(bytes, so + 0x00) {
+            s.header_size = Some(hs);
+        }
+        if let Some(isz) = read_u32_be(bytes, so + 0x04) {
+            s.image_size = Some(isz);
+        }
+    }
+    if s.header_size.is_none() || s.image_size.is_none() {
+        s.warnings
+            .push("SecurityInfo unvollständig (benötigt vollständigen Header vom Nutzer)".into());
+    }
+    s.warnings
+        .push("Keine Entschlüsselung/keine Keys gelesen; nur strukturelle Basisfelder".into());
+    Ok(s)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadSegment {
+    pub vaddr: u64,
+    pub file_offset: u64,
+    pub file_size: u64,
+    pub mem_size: u64,
+    pub flags: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LoadPlan {
+    pub entry: Option<u64>,
+    pub segments: Vec<LoadSegment>,
+    pub notes: Vec<String>,
+}
+
+/// Minimaler ELF PT_LOAD-Parser (read-only).
+pub fn parse_elf_load_plan(bytes: &[u8]) -> Result<LoadPlan> {
+    if bytes.get(0..4) != Some(b"\x7fELF") { return Err(Error::Parse("kein ELF-Magic")); }
+    let class = *bytes.get(4).ok_or(Error::Parse("ELF class fehlt"))?;
+    let data = *bytes.get(5).ok_or(Error::Parse("ELF data fehlt"))?;
+    if data != 1 { return Err(Error::Unsupported("nur little-endian ELF unterstützt")); }
+    let mut plan = LoadPlan::default();
+    match class {
+        2 => {
+            plan.entry = read_u64_le(bytes, 0x18);
+            let phoff = read_u64_le(bytes, 0x20).unwrap_or(0) as usize;
+            let phentsz = read_u16_le(bytes, 0x36).unwrap_or(0) as usize;
+            let phnum = read_u16_le(bytes, 0x38).unwrap_or(0) as usize;
+            for i in 0..phnum {
+                let off = phoff + i*phentsz;
+                let p_type = read_u32_le(bytes, off).unwrap_or(0);
+                if p_type != 1 { continue; } // PT_LOAD
+                let p_flags = read_u32_le(bytes, off+4).unwrap_or(0);
+                let p_offset = read_u64_le(bytes, off+8).unwrap_or(0);
+                let p_vaddr = read_u64_le(bytes, off+16).unwrap_or(0);
+                let p_filesz = read_u64_le(bytes, off+32).unwrap_or(0);
+                let p_memsz = read_u64_le(bytes, off+40).unwrap_or(0);
+                plan.segments.push(LoadSegment { vaddr: p_vaddr, file_offset: p_offset, file_size: p_filesz, mem_size: p_memsz, flags: p_flags });
+            }
+        }
+        1 => {
+            plan.entry = read_u32_le(bytes, 0x18).map(|v| v as u64);
+            let phoff = read_u32_le(bytes, 0x1C).unwrap_or(0) as usize;
+            let phentsz = read_u16_le(bytes, 0x2A).unwrap_or(0) as usize;
+            let phnum = read_u16_le(bytes, 0x2C).unwrap_or(0) as usize;
+            for i in 0..phnum {
+                let off = phoff + i*phentsz;
+                let p_type = read_u32_le(bytes, off).unwrap_or(0);
+                if p_type != 1 { continue; }
+                let p_flags = read_u32_le(bytes, off+24).unwrap_or(0);
+                let p_offset = read_u32_le(bytes, off+4).unwrap_or(0) as u64;
+                let p_vaddr = read_u32_le(bytes, off+8).unwrap_or(0) as u64;
+                let p_filesz = read_u32_le(bytes, off+16).unwrap_or(0) as u64;
+                let p_memsz = read_u32_le(bytes, off+20).unwrap_or(0) as u64;
+                plan.segments.push(LoadSegment { vaddr: p_vaddr, file_offset: p_offset, file_size: p_filesz, mem_size: p_memsz, flags: p_flags });
+            }
+        }
+        _ => return Err(Error::Unsupported("unbekannte ELF class")),
+    }
+    if plan.segments.is_empty() { plan.notes.push("keine PT_LOAD-Segmente gefunden".into()); }
+    Ok(plan)
+}
+
+/// Minimaler ELF-Header-Parser (read-only).
+pub fn parse_elf_header(bytes: &[u8]) -> Result<ImageSummary> {
+    if bytes.get(0..4) != Some(b"\x7fELF") {
+        return Err(Error::Parse("kein ELF-Magic"));
+    }
+    let class = *bytes.get(4).ok_or(Error::Parse("ELF class fehlt"))?;
+    let data = *bytes.get(5).ok_or(Error::Parse("ELF data fehlt"))?;
+    if data != 1 {
+        return Err(Error::Unsupported("nur little-endian ELF unterstützt"));
+    }
+    let mut s = ImageSummary {
+        image_type: Some("ELF".into()),
+        ..Default::default()
+    };
+    match class {
+        1 => {
+            s.image_type = Some("ELF32".into());
+            s.entry = read_u32_le(bytes, 0x18).map(|v| v as u64);
+            let phoff = read_u32_le(bytes, 0x1C).unwrap_or(0) as usize;
+            let shoff = read_u32_le(bytes, 0x20).unwrap_or(0) as usize;
+            let phnum = read_u16_le(bytes, 0x2C).unwrap_or(0) as usize;
+            let shnum = read_u16_le(bytes, 0x30).unwrap_or(0) as usize;
+            s.sections
+                .push(format!("program_headers={phnum}@0x{phoff:x}"));
+            s.sections
+                .push(format!("section_headers={shnum}@0x{shoff:x}"));
+        }
+        2 => {
+            s.image_type = Some("ELF64".into());
+            s.entry = read_u64_le(bytes, 0x18);
+            let phoff = read_u64_le(bytes, 0x20).unwrap_or(0) as usize;
+            let shoff = read_u64_le(bytes, 0x28).unwrap_or(0) as usize;
+            let phnum = read_u16_le(bytes, 0x38).unwrap_or(0) as usize;
+            let shnum = read_u16_le(bytes, 0x3C).unwrap_or(0) as usize;
+            s.sections
+                .push(format!("program_headers={phnum}@0x{phoff:x}"));
+            s.sections
+                .push(format!("section_headers={shnum}@0x{shoff:x}"));
+        }
+        _ => return Err(Error::Unsupported("unbekannte ELF class")),
+    }
+    Ok(s)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inspection {
+    pub package: TitlePackage,
+    pub header: HeaderInfo,
+    pub summary: ImageSummary,
+    pub index: ImageIndex,
+    pub boot_plan: BootPlan,
+}
+
+fn json_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+fn json_opt_u64(v: Option<u64>) -> String { v.map(|x| x.to_string()).unwrap_or_else(|| "null".into()) }
+fn json_arr_str(items: &[String]) -> String {
+    let mut out = String::from("[");
+    for (i,it) in items.iter().enumerate() { if i>0 { out.push(','); } out.push_str(&json_str(it)); }
+    out.push(']'); out
+}
+
+impl Inspection {
+    pub fn to_json(&self) -> String {
+        let fmt = format!("{:?}", self.package.format);
+        let ks = format!("{:?}", self.package.key_source);
+        let magic = self.header.magic.map(|m| format!("\"{:02x}{:02x}{:02x}{:02x}\"", m[0],m[1],m[2],m[3])).unwrap_or_else(|| "null".into());
+        let mut mounts = String::from("[");
+        for (i,m) in self.boot_plan.mount_plan.mounts.iter().enumerate() {
+            if i>0 { mounts.push(','); }
+            let blocked_reason = if m.requires_key { "key_required" } else { "none" };
+            mounts.push_str(&format!("{{\"kind\":{},\"source\":{},\"target\":{},\"read_only\":{},\"requires_key\":{},\"blocked_reason\":{}}}",
+                json_str(&m.kind), json_str(&m.source), json_str(&m.target), m.read_only, m.requires_key, json_str(blocked_reason)));
+        }
+        mounts.push(']');
+        let mut segs = String::from("[");
+        for (i,seg) in self.boot_plan.segments.iter().enumerate() {
+            if i>0 { segs.push(','); }
+            segs.push_str(&format!("{{\"vaddr\":{},\"file_offset\":{},\"file_size\":{},\"mem_size\":{},\"flags\":{}}}",
+                seg.vaddr, seg.file_offset, seg.file_size, seg.mem_size, seg.flags));
+        }
+        segs.push(']');
+        let notes = json_arr_str(&self.boot_plan.notes);
+        let blockers = json_arr_str(&self.boot_plan.blockers);
+        let mount_notes = json_arr_str(&self.boot_plan.mount_plan.notes);
+        let key_status = match self.package.key_source {
+            KeySource::Missing => "missing",
+            KeySource::UserProvided => "user_provided",
+            KeySource::NotRequired => "not_required",
+        };
+        format!(
+            "{{\"format\":{},\"key_source\":{},\"key_status\":{},\"size\":{},\"magic\":{},\"entry\":{},\"image_base\":{},\"image_size\":{},\"requires_key\":{},\"blockers\":{},\"segments\":{},\"mounts\":{},\"mount_notes\":{},\"notes\":{}}}",
+            json_str(&fmt), json_str(&ks), json_str(key_status), self.package.size, magic,
+            json_opt_u64(self.boot_plan.entry), json_opt_u64(self.boot_plan.image_base), json_opt_u64(self.boot_plan.image_size),
+            self.boot_plan.requires_key, blockers, segs, mounts, mount_notes, notes
+        )
+    }
+}
+
+/// Ausführliche Inspektion für CLI/Diagnose (vollständiger Index + Boot-Plan).
+pub fn inspect_full(path: &Path) -> Result<Inspection> {
+    let metadata = std::fs::metadata(path).map_err(|_| Error::Io("Datei nicht lesbar"))?;
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let bytes = read_header_bytes(path, 64 * 1024).unwrap_or_default();
+    let header = detect_format_from_magic(&bytes);
+    let (format, mut key_source) = if let Some(fmt) = header.format {
+        let ks = match fmt {
+            PackageFormat::RawHomebrew => KeySource::NotRequired,
+            PackageFormat::Xex | PackageFormat::Xvc => KeySource::Missing,
+        };
+        (fmt, ks)
+    } else {
+        detect_format_from_extension(ext)?
+    };
+    if matches!(format, PackageFormat::Xex | PackageFormat::Xvc) {
+        let vault = KeyVault::from_env();
+        if let Ok(KeyLocation::Path(_)) = vault.locate(format) {
+            key_source = KeySource::UserProvided;
+        }
+    }
+    let summary = match format {
+        PackageFormat::Xex => parse_xex2_header(&bytes).unwrap_or_else(|e| ImageSummary { warnings: vec![format!("XEX-Parse: {e}")], ..Default::default() }),
+        PackageFormat::RawHomebrew => parse_elf_header(&bytes).unwrap_or_else(|e| ImageSummary { warnings: vec![format!("ELF-Parse: {e}")], ..Default::default() }),
+        PackageFormat::Xvc => ImageSummary { image_type: Some("XVC".into()), warnings: vec!["XVC-Parsing noch nicht verifiziert; nur Magic/Container-Metadaten".into()], ..Default::default() },
+    };
+    let index = match format {
+        PackageFormat::Xex => parse_xex2_index(&bytes).map(ImageIndex::Xex2).unwrap_or(ImageIndex::Unknown),
+        PackageFormat::Xvc => parse_xvc_index(&bytes).map(ImageIndex::Xvc).unwrap_or(ImageIndex::Unknown),
+        PackageFormat::RawHomebrew => ImageIndex::Elf { summary: summary.clone() },
+    };
+    let source_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("<image>");
+    let boot_plan = build_boot_plan(format, &bytes, source_name);
+    Ok(Inspection {
+        package: TitlePackage { format, key_source, size: metadata.len() },
+        header,
+        summary,
+        index,
+        boot_plan,
+    })
+}
+
+/// Ausführliche Inspektion für CLI/Diagnose.
+pub fn inspect_detailed(path: &Path) -> Result<(TitlePackage, HeaderInfo, ImageSummary)> {
+    let i = inspect_full(path)?;
+    Ok((i.package, i.header, i.summary))
 }
 
 #[cfg(test)]
@@ -100,5 +899,93 @@ mod tests {
             inspect(Path::new("C:\\definitely\\not\\here\\title.xex")),
             Err(Error::Io("Datei nicht lesbar"))
         );
+    }
+
+    #[test]
+    fn magic_erkennt_xex2_und_elf() {
+        let xex = detect_format_from_magic(b"XEX2xxxx");
+        assert_eq!(xex.format, Some(PackageFormat::Xex));
+        assert_eq!(xex.magic, Some(*b"XEX2"));
+        let elf = detect_format_from_magic(b"\x7fELFxxxx");
+        assert_eq!(elf.format, Some(PackageFormat::RawHomebrew));
+        let unk = detect_format_from_magic(b"????");
+        assert_eq!(unk.format, None);
+    }
+
+    #[test]
+    fn inspect_nutzt_magic_ohne_endung() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("bruh_magic_{nanos}.bin"));
+        fs::write(&path, b"XEX2\0\0\0\0").unwrap();
+        let (pkg, hdr, _summary) = inspect_detailed(&path).unwrap();
+        assert_eq!(pkg.format, PackageFormat::Xex);
+        assert_eq!(hdr.magic, Some(*b"XEX2"));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn env_key_provider_meldet_nur_pfad() {
+        let p = EnvKeyProvider {
+            xex_key_path: Some(PathBuf::from("C:/keys/xex.key")),
+            xvc_key_path: None,
+        };
+        assert_eq!(
+            p.locate(PackageFormat::Xex).unwrap(),
+            KeyLocation::Path(PathBuf::from("C:/keys/xex.key"))
+        );
+        assert_eq!(p.locate(PackageFormat::Xvc).unwrap(), KeyLocation::Missing);
+    }
+
+    #[test]
+    fn xex2_index_parst_optionale_header_und_bootplan() {
+        let mut buf = vec![0u8; 0x200];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x04..0x08].copy_from_slice(&1u32.to_be_bytes());
+        buf[0x08..0x0C].copy_from_slice(&0x2000u32.to_be_bytes());
+        buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+        buf[0x14..0x18].copy_from_slice(&2u32.to_be_bytes()); // opt count
+        let k1 = (0x0101u32 << 8) | 0x01;
+        buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0x90000000u32.to_be_bytes());
+        let k2 = (0x0102u32 << 8) | 0x01;
+        buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        buf[0x24..0x28].copy_from_slice(&0x82000000u32.to_be_bytes());
+        buf[0x80..0x84].copy_from_slice(&0x1000u32.to_be_bytes());
+        buf[0x84..0x88].copy_from_slice(&0x20000u32.to_be_bytes());
+
+        let idx = parse_xex2_index(&buf).unwrap();
+        assert_eq!(idx.header.as_ref().unwrap().optional_header_count, 2);
+        assert_eq!(idx.security.as_ref().unwrap().image_size, Some(0x20000));
+        assert_eq!(idx.optional_headers.len(), 2);
+        assert_eq!(idx.optional_headers[0].id, 0x0101);
+
+        let plan = build_boot_plan(PackageFormat::Xex, &buf, "sample.xex");
+        assert!(plan.requires_key);
+        assert_eq!(plan.entry, Some(0x90000000));
+        assert_eq!(plan.image_base, Some(0x82000000));
+        assert_eq!(plan.image_size, Some(0x20000));
+    }
+
+    #[test]
+    fn xvc_index_erkennt_magic_und_felder() {
+        let mut buf = vec![0u8; 32];
+        buf[0..4].copy_from_slice(b"XVCP");
+        buf[0x04..0x08].copy_from_slice(&0x11223344u32.to_be_bytes());
+        let idx = parse_xvc_index(&buf).unwrap();
+        assert_eq!(idx.magic, Some(*b"XVCP"));
+        assert!(idx.recognized_fields.iter().any(|s| s.contains("hdr_u32@0x04")));
+    }
+
+    #[test]
+    fn key_vault_audit_redacted_und_kein_inhalt() {
+        let vault = KeyVault::with_paths(Some(PathBuf::from("C:/secret/xex.key")), None);
+        let events = vault.audit_all();
+        assert_eq!(events[0].purpose, "xex-decrypt");
+        assert_eq!(events[0].status, "configured-but-unreadable");
+        assert_eq!(events[0].path_redacted, "<redacted>/xex.key");
+        assert_eq!(events[1].status, "missing");
     }
 }

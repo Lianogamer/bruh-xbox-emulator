@@ -163,7 +163,7 @@ impl IoDevice for DebugPort {
             let call = DebugCall::from_u8((value & 0xff) as u8);
             self.last_result = match call {
                 DebugCall::Nop => 0,
-                DebugCall::Ping => 0xB000_0001,      // "BRUH" ping ack v1
+                DebugCall::Ping => 0xB000_0001, // "BRUH" ping ack v1
                 DebugCall::GetApiVersion => 0x0000_0001,
                 DebugCall::EchoArg => self.arg0,
                 DebugCall::Unknown(_) => 0xffff_ffff,
@@ -186,7 +186,9 @@ impl IoDevice for DebugPort {
 
 impl DebugPort {
     pub fn calls(&self) -> impl Iterator<Item = DebugCall> + '_ {
-        self.writes.iter().map(|(_, value, _)| DebugCall::from_u8(*value as u8))
+        self.writes
+            .iter()
+            .map(|(_, value, _)| DebugCall::from_u8(*value as u8))
     }
 }
 
@@ -251,6 +253,124 @@ impl PresentMmio {
     }
 }
 
+pub const GPU_POC_MMIO_BASE: u64 = 0x0002_0000;
+pub const GPU_REG_CMD_GPA_LO: u64 = GPU_POC_MMIO_BASE + 0x00;
+pub const GPU_REG_CMD_GPA_HI: u64 = GPU_POC_MMIO_BASE + 0x04;
+pub const GPU_REG_CMD_LEN_DWORDS: u64 = GPU_POC_MMIO_BASE + 0x08;
+pub const GPU_REG_DOORBELL: u64 = GPU_POC_MMIO_BASE + 0x0c;
+pub const GPU_REG_STATUS: u64 = GPU_POC_MMIO_BASE + 0x10; // bits: [0]=busy, [31:16]=last_error
+pub const GPU_REG_EXECUTED: u64 = GPU_POC_MMIO_BASE + 0x14;
+pub const GPU_REG_PRESENT_COUNT: u64 = GPU_POC_MMIO_BASE + 0x18;
+// Ringbuffer-POC (optional): wenn ring_size_dwords != 0, wird Ring konsumiert.
+pub const GPU_REG_RING_GPA_LO: u64 = GPU_POC_MMIO_BASE + 0x20;
+pub const GPU_REG_RING_GPA_HI: u64 = GPU_POC_MMIO_BASE + 0x24;
+pub const GPU_REG_RING_SIZE_DWORDS: u64 = GPU_POC_MMIO_BASE + 0x28;
+pub const GPU_REG_RING_READ_PTR: u64 = GPU_POC_MMIO_BASE + 0x2c;
+pub const GPU_REG_RING_WRITE_PTR: u64 = GPU_POC_MMIO_BASE + 0x30;
+pub const GPU_REG_FENCE_VALUE: u64 = GPU_POC_MMIO_BASE + 0x34;
+pub const GPU_REG_COMPLETED_FENCE: u64 = GPU_POC_MMIO_BASE + 0x38;
+
+/// POC-GPU-MMIO: linearer Cmd-Buffer oder Ringbuffer (read/write ptr) + Doorbell.
+/// Host/CLI führt bei Doorbell den POC-Software-GPU-Command-Processor aus.
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub struct GpuPocMmio {
+    pub cmd_gpa: u64,
+    pub cmd_len_dwords: u32,
+    pub doorbell_count: u32,
+    pub executed_cmds: u32,
+    pub present_count: u32,
+    pub last_error: u32,
+    pub pending: bool,
+    pub busy: bool,
+    // ringbuffer
+    pub ring_gpa: u64,
+    pub ring_size_dwords: u32,
+    pub ring_read_ptr: u32,
+    pub ring_write_ptr: u32,
+    pub fence_value: u32,
+    pub completed_fence: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpuPocSubmission {
+    Linear { gpa: u64, len_dwords: u32 },
+    Ring { gpa: u64, size_dwords: u32, read_ptr: u32, write_ptr: u32 },
+}
+
+impl GpuPocMmio {
+    pub fn take_pending(&mut self) -> Option<GpuPocSubmission> {
+        if !self.pending { return None; }
+        self.pending = false;
+        if self.ring_size_dwords != 0 {
+            Some(GpuPocSubmission::Ring {
+                gpa: self.ring_gpa,
+                size_dwords: self.ring_size_dwords,
+                read_ptr: self.ring_read_ptr,
+                write_ptr: self.ring_write_ptr,
+            })
+        } else {
+            Some(GpuPocSubmission::Linear { gpa: self.cmd_gpa, len_dwords: self.cmd_len_dwords })
+        }
+    }
+}
+
+impl MmioDevice for GpuPocMmio {
+    fn name(&self) -> &'static str { "gpu-poc-mmio" }
+    fn mmio_read(&mut self, addr: GuestPhys, size: u8) -> Result<BusResult> {
+        if size != 4 { return Ok(BusResult::Unhandled); }
+        let v = match addr.0 {
+            GPU_REG_CMD_GPA_LO => self.cmd_gpa as u32,
+            GPU_REG_CMD_GPA_HI => (self.cmd_gpa >> 32) as u32,
+            GPU_REG_CMD_LEN_DWORDS => self.cmd_len_dwords,
+            GPU_REG_DOORBELL => self.doorbell_count,
+            GPU_REG_STATUS => ((self.last_error & 0xffff) << 16) | (self.busy as u32),
+            GPU_REG_EXECUTED => self.executed_cmds,
+            GPU_REG_PRESENT_COUNT => self.present_count,
+            GPU_REG_RING_GPA_LO => self.ring_gpa as u32,
+            GPU_REG_RING_GPA_HI => (self.ring_gpa >> 32) as u32,
+            GPU_REG_RING_SIZE_DWORDS => self.ring_size_dwords,
+            GPU_REG_RING_READ_PTR => self.ring_read_ptr,
+            GPU_REG_RING_WRITE_PTR => self.ring_write_ptr,
+            GPU_REG_FENCE_VALUE => self.fence_value,
+            GPU_REG_COMPLETED_FENCE => self.completed_fence,
+            _ => return Ok(BusResult::Unhandled),
+        };
+        Ok(BusResult::Handled(v as u64))
+    }
+    fn mmio_write(&mut self, addr: GuestPhys, size: u8, value: u64) -> Result<BusResult> {
+        if size != 4 { return Ok(BusResult::Unhandled); }
+        match addr.0 {
+            GPU_REG_CMD_GPA_LO => { self.cmd_gpa = (self.cmd_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
+            GPU_REG_CMD_GPA_HI => { self.cmd_gpa = (self.cmd_gpa & 0xffff_ffff) | ((value as u64) << 32); Ok(BusResult::Handled(0)) }
+            GPU_REG_CMD_LEN_DWORDS => { self.cmd_len_dwords = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_DOORBELL => {
+                if value != 0 {
+                    self.doorbell_count = self.doorbell_count.wrapping_add(1);
+                    // Ring mode: nur wenn size!=0; bei power-of-two zusätzlich Overrun vorab markieren
+                    if self.ring_size_dwords != 0 && self.ring_size_dwords.is_power_of_two() {
+                        let available = self.ring_write_ptr.wrapping_sub(self.ring_read_ptr);
+                        if available > self.ring_size_dwords {
+                            self.last_error = 3; // overrun
+                            self.pending = false;
+                            return Ok(BusResult::Handled(0));
+                        }
+                    }
+                    self.pending = true;
+                }
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_RING_GPA_LO => { self.ring_gpa = (self.ring_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_GPA_HI => { self.ring_gpa = (self.ring_gpa & 0xffff_ffff) | ((value as u64) << 32); Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_SIZE_DWORDS => { self.ring_size_dwords = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_READ_PTR => { self.ring_read_ptr = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_WRITE_PTR => { self.ring_write_ptr = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_FENCE_VALUE => { self.fence_value = value as u32; Ok(BusResult::Handled(0)) }
+            // COMPLETED_FENCE ist read-only
+            _ => Ok(BusResult::Unhandled),
+        }
+    }
+}
+
 /// Einfaches Debug-Console-Device (Port 0xE9), sammelt ausgegebene Bytes.
 #[derive(Default)]
 pub struct DebugCon {
@@ -258,7 +378,9 @@ pub struct DebugCon {
 }
 
 impl IoDevice for DebugCon {
-    fn name(&self) -> &'static str { "debugcon" }
+    fn name(&self) -> &'static str {
+        "debugcon"
+    }
     fn io_write(&mut self, port: u16, _size: u8, value: u32) -> Result<BusResult> {
         if port == DEBUGCON_PORT {
             self.bytes.push((value & 0xff) as u8);
@@ -278,6 +400,9 @@ impl MmioDevice for PresentMmio {
             PRESENT_REG_CONTROL => {
                 self.writes.push((addr.0, value, size));
                 if value & 0x1 != 0 {
+                    if self.scanout_pitch_bytes == 0 && self.scanout_width > 0 {
+                        self.scanout_pitch_bytes = self.scanout_width.saturating_mul(4);
+                    }
                     self.present_count += 1;
                     self.events.push(self.snapshot_event());
                 }
@@ -285,16 +410,26 @@ impl MmioDevice for PresentMmio {
                 Ok(BusResult::Handled(0))
             }
             PRESENT_REG_FB_GPA_LO => {
-                self.scanout_gpa = (self.scanout_gpa & 0xffff_ffff_0000_0000) | (value as u32 as u64);
+                self.scanout_gpa =
+                    (self.scanout_gpa & 0xffff_ffff_0000_0000) | (value as u32 as u64);
                 Ok(BusResult::Handled(0))
             }
             PRESENT_REG_FB_GPA_HI => {
                 self.scanout_gpa = (self.scanout_gpa & 0x0000_0000_ffff_ffff) | (value << 32);
                 Ok(BusResult::Handled(0))
             }
-            PRESENT_REG_WIDTH => { self.scanout_width = value as u32; Ok(BusResult::Handled(0)) }
-            PRESENT_REG_HEIGHT => { self.scanout_height = value as u32; Ok(BusResult::Handled(0)) }
-            PRESENT_REG_PITCH => { self.scanout_pitch_bytes = value as u32; Ok(BusResult::Handled(0)) }
+            PRESENT_REG_WIDTH => {
+                self.scanout_width = value as u32;
+                Ok(BusResult::Handled(0))
+            }
+            PRESENT_REG_HEIGHT => {
+                self.scanout_height = value as u32;
+                Ok(BusResult::Handled(0))
+            }
+            PRESENT_REG_PITCH => {
+                self.scanout_pitch_bytes = value as u32;
+                Ok(BusResult::Handled(0))
+            }
             _ => Ok(BusResult::Unhandled),
         }
     }
@@ -314,7 +449,9 @@ impl MmioDevice for PresentMmio {
 }
 
 impl<T: MmioDevice> MmioDevice for Rc<RefCell<T>> {
-    fn name(&self) -> &'static str { "shared-mmio" }
+    fn name(&self) -> &'static str {
+        "shared-mmio"
+    }
     fn mmio_read(&mut self, addr: GuestPhys, size: u8) -> Result<BusResult> {
         self.borrow_mut().mmio_read(addr, size)
     }
@@ -324,7 +461,9 @@ impl<T: MmioDevice> MmioDevice for Rc<RefCell<T>> {
 }
 
 impl<T: IoDevice> IoDevice for Rc<RefCell<T>> {
-    fn name(&self) -> &'static str { "shared-io" }
+    fn name(&self) -> &'static str {
+        "shared-io"
+    }
     fn io_read(&mut self, port: u16, size: u8) -> Result<BusResult> {
         self.borrow_mut().io_read(port, size)
     }
@@ -348,34 +487,74 @@ mod tests {
     #[test]
     fn present_mmio_nimmt_0x10000() {
         let mut bus = Bus::new();
-        bus.add_mmio(Box::new(PresentMmio { read_value: 0x55, ..PresentMmio::default() }));
-        assert_eq!(bus.mmio_write(GuestPhys::new(0x10000), 4, 0xdead_beef).unwrap(), BusResult::Handled(0));
+        bus.add_mmio(Box::new(PresentMmio {
+            read_value: 0x55,
+            ..PresentMmio::default()
+        }));
+        assert_eq!(
+            bus.mmio_write(GuestPhys::new(0x10000), 4, 0xdead_beef)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
         // Control-Read gibt present_count zurück (Trigger-Bit war gesetzt).
-        assert_eq!(bus.mmio_read(GuestPhys::new(0x10000), 4).unwrap(), BusResult::Handled(1));
-        assert_eq!(bus.mmio_read(GuestPhys::new(0x20000), 4).unwrap(), BusResult::Unhandled);
+        assert_eq!(
+            bus.mmio_read(GuestPhys::new(0x10000), 4).unwrap(),
+            BusResult::Handled(1)
+        );
+        assert_eq!(
+            bus.mmio_read(GuestPhys::new(0x20000), 4).unwrap(),
+            BusResult::Unhandled
+        );
     }
 
     #[test]
     fn present_mmio_scanout_register() {
         let mut dev = PresentMmio::default();
-        assert_eq!(dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000).unwrap(), BusResult::Handled(0));
-        assert_eq!(dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32).unwrap(), BusResult::Handled(0));
-        assert_eq!(dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 32).unwrap(), BusResult::Handled(0));
-        assert_eq!(dev.mmio_write(GuestPhys::new(PRESENT_REG_PITCH), 4, 128).unwrap(), BusResult::Handled(0));
+        assert_eq!(
+            dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 32)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            dev.mmio_write(GuestPhys::new(PRESENT_REG_PITCH), 4, 128)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
         assert!(dev.has_scanout());
         assert_eq!(dev.scanout_gpa, 0x4000);
-        assert_eq!(dev.mmio_read(GuestPhys::new(PRESENT_REG_WIDTH), 4).unwrap(), BusResult::Handled(32));
-        assert_eq!(dev.mmio_read(GuestPhys::new(PRESENT_REG_PITCH), 4).unwrap(), BusResult::Handled(128));
+        assert_eq!(
+            dev.mmio_read(GuestPhys::new(PRESENT_REG_WIDTH), 4).unwrap(),
+            BusResult::Handled(32)
+        );
+        assert_eq!(
+            dev.mmio_read(GuestPhys::new(PRESENT_REG_PITCH), 4).unwrap(),
+            BusResult::Handled(128)
+        );
     }
 
     #[test]
     fn present_mmio_trigger_erzeugt_event_snapshot() {
         let mut dev = PresentMmio::default();
-        dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000).unwrap();
-        dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32).unwrap();
-        dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 16).unwrap();
-        dev.mmio_write(GuestPhys::new(PRESENT_REG_PITCH), 4, 256).unwrap();
-        dev.mmio_write(GuestPhys::new(PRESENT_REG_CONTROL), 4, 1).unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 16)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_PITCH), 4, 256)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_CONTROL), 4, 1)
+            .unwrap();
         assert_eq!(dev.present_count, 1);
         assert_eq!(dev.events.len(), 1);
         let ev = dev.events[0];
@@ -387,11 +566,34 @@ mod tests {
     }
 
     #[test]
+    fn present_mmio_default_pitch_bei_trigger() {
+        let mut dev = PresentMmio::default();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_FB_GPA_LO), 4, 0x4000)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_WIDTH), 4, 32)
+            .unwrap();
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_HEIGHT), 4, 16)
+            .unwrap();
+        // Pitch absichtlich nicht gesetzt -> soll bei Present auf width*4 fallen.
+        dev.mmio_write(GuestPhys::new(PRESENT_REG_CONTROL), 4, 1)
+            .unwrap();
+        let ev = dev.events[0];
+        assert_eq!(ev.pitch_bytes, 128);
+        assert_eq!(dev.scanout_pitch_bytes, 128);
+    }
+
+    #[test]
     fn debugcon_sammelt_bytes() {
         let mut bus = Bus::new();
         bus.add_io(Box::new(DebugCon::default()));
-        assert_eq!(bus.io_write(DEBUGCON_PORT, 1, b'H' as u32).unwrap(), BusResult::Handled(0));
-        assert_eq!(bus.io_write(DEBUGCON_PORT, 1, b'i' as u32).unwrap(), BusResult::Handled(0));
+        assert_eq!(
+            bus.io_write(DEBUGCON_PORT, 1, b'H' as u32).unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            bus.io_write(DEBUGCON_PORT, 1, b'i' as u32).unwrap(),
+            BusResult::Handled(0)
+        );
     }
 
     #[test]
@@ -407,16 +609,63 @@ mod tests {
     fn debugcall_read_gibt_letztes_resultat() {
         let mut bus = Bus::new();
         bus.add_io(Box::new(DebugPort::default()));
-        assert_eq!(bus.io_write(DEBUGCALL_PORT, 1, DebugCall::GetApiVersion.id() as u32).unwrap(), BusResult::Handled(0));
-        assert_eq!(bus.io_read(DEBUGCALL_PORT, 4).unwrap(), BusResult::Handled(0x0000_0001));
+        assert_eq!(
+            bus.io_write(DEBUGCALL_PORT, 1, DebugCall::GetApiVersion.id() as u32)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            bus.io_read(DEBUGCALL_PORT, 4).unwrap(),
+            BusResult::Handled(0x0000_0001)
+        );
     }
 
     #[test]
     fn debugcall_arg_roundtrip() {
         let mut bus = Bus::new();
         bus.add_io(Box::new(DebugPort::default()));
-        assert_eq!(bus.io_write(DEBUGCALL_ARG_PORT, 4, 0x2A).unwrap(), BusResult::Handled(0));
-        assert_eq!(bus.io_write(DEBUGCALL_PORT, 1, DebugCall::EchoArg.id() as u32).unwrap(), BusResult::Handled(0));
-        assert_eq!(bus.io_read(DEBUGCALL_PORT, 4).unwrap(), BusResult::Handled(0x2A));
+        assert_eq!(
+            bus.io_write(DEBUGCALL_ARG_PORT, 4, 0x2A).unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            bus.io_write(DEBUGCALL_PORT, 1, DebugCall::EchoArg.id() as u32)
+                .unwrap(),
+            BusResult::Handled(0)
+        );
+        assert_eq!(
+            bus.io_read(DEBUGCALL_PORT, 4).unwrap(),
+            BusResult::Handled(0x2A)
+        );
+    }
+
+    #[test]
+    fn gpu_poc_ring_fence_and_overrun() {
+        let mut dev = GpuPocMmio::default();
+        // configure ring (power-of-two)
+        dev.mmio_write(GuestPhys(GPU_REG_RING_GPA_LO), 4, 0x1000).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_SIZE_DWORDS), 4, 8).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 4).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_FENCE_VALUE), 4, 0x55).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_DOORBELL), 4, 2).unwrap();
+        let sub = dev.take_pending().unwrap();
+        match sub {
+            GpuPocSubmission::Ring { gpa, size_dwords, read_ptr, write_ptr } => {
+                assert_eq!(gpa, 0x1000);
+                assert_eq!(size_dwords, 8);
+                assert_eq!(read_ptr, 0);
+                assert_eq!(write_ptr, 4);
+            }
+            _ => panic!("expected ring"),
+        }
+        // fence readback
+        assert_eq!(dev.mmio_read(GuestPhys(GPU_REG_FENCE_VALUE), 4).unwrap(), BusResult::Handled(0x55));
+        // overrun: available > size
+        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 16).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_DOORBELL), 4, 2).unwrap();
+        assert!(dev.take_pending().is_none());
+        assert_eq!(dev.last_error, 3);
     }
 }

@@ -3,8 +3,8 @@
 #[cfg(windows)]
 fn main() {
     use bruh_cpu::{
-        whpx::{WhpxBackend, WhpxGuestMode},
         Backend,
+        whpx::{WhpxBackend, WhpxGuestMode},
     };
 
     let cases = [

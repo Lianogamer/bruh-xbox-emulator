@@ -1,0 +1,56 @@
+[package]
+name = "bruh-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.bruh-cpu]
+path = "../crates/bruh-cpu"
+
+[dependencies.bruh-loader]
+path = "../crates/bruh-loader"
+
+[dependencies.bruh-gpu]
+path = "../crates/bruh-gpu"
+
+[dependencies.bruh-core]
+path = "../crates/bruh-core"
+
+# Prevent this from interfering with workspaces
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "mmio_decode"
+path = "fuzz_targets/mmio_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "loader_extension"
+path = "fuzz_targets/loader_extension.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pm4_stream"
+path = "fuzz_targets/pm4_stream.rs"
+test = false
+doc = false
+bench = false
+
+
+[[bin]]
+name = "pm4_ring_submit"
+path = "fuzz_targets/pm4_ring_submit.rs"
+test = false
+doc = false
+bench = false

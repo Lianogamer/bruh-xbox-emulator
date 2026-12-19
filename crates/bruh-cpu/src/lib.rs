@@ -8,6 +8,7 @@ pub use bruh_core::{Error, Result};
 pub mod gdbstub;
 pub mod machine;
 pub mod trace;
+pub mod x86_decode;
 
 #[cfg(windows)]
 pub mod whpx;
@@ -16,9 +17,24 @@ pub mod whpx;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitReason {
     Halted,
-    Mmio { addr: u64, write: bool, value: u64, size: u8, instruction_len: u8 },
-    IoPort { port: u16, write: bool, size: u8, value: u32, instruction_len: u8 },
-    Hypercall { id: u32, instruction_len: u8 },
+    Mmio {
+        addr: u64,
+        write: bool,
+        value: u64,
+        size: u8,
+        instruction_len: u8,
+    },
+    IoPort {
+        port: u16,
+        write: bool,
+        size: u8,
+        value: u32,
+        instruction_len: u8,
+    },
+    Hypercall {
+        id: u32,
+        instruction_len: u8,
+    },
     BudgetExhausted,
     Unknown(u32),
 }
@@ -44,7 +60,9 @@ pub trait Backend {
     fn run(&mut self, budget: u64) -> Result<ExitReason>;
     /// Rückt RIP um `len` Bytes vor (für von der Machine behandelte Exits).
     fn advance_rip(&mut self, _len: u64) -> Result<()> {
-        Err(Error::Unsupported("RIP-Advance wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "RIP-Advance wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     /// Gibt an, ob das Backend MMIO/IO/Hypercall bereits selbst behandelt.
@@ -54,33 +72,52 @@ pub trait Backend {
 
     /// Injiziert das Ergebnis eines IO-Port-Reads in das Gastregister (AL/AX/EAX).
     fn inject_io_read(&mut self, _value: u32, _size: u8) -> Result<()> {
-        Err(Error::Unsupported("IO-Read-Injektion wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "IO-Read-Injektion wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     /// Injiziert das Ergebnis eines MMIO-Reads. `instruction_bytes` sind die
     /// Instruktionsbytes des faultenden Zugriffs (für Zielregister-Dekodierung).
-    fn inject_mmio_read(&mut self, _value: u64, _size: u8, _instruction_bytes: &[u8]) -> Result<()> {
-        Err(Error::Unsupported("MMIO-Read-Injektion wird von diesem Backend nicht unterstützt"))
+    fn inject_mmio_read(
+        &mut self,
+        _value: u64,
+        _size: u8,
+        _instruction_bytes: &[u8],
+    ) -> Result<()> {
+        Err(Error::Unsupported(
+            "MMIO-Read-Injektion wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     fn snapshot(&self) -> Result<CpuSnapshot> {
-        Err(Error::Unsupported("Snapshot wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "Snapshot wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     fn read_guest(&self, _gpa: u64, _len: usize) -> Result<Vec<u8>> {
-        Err(Error::Unsupported("Gast-Memory-Read wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "Gast-Memory-Read wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     fn write_guest(&mut self, _gpa: u64, _bytes: &[u8]) -> Result<()> {
-        Err(Error::Unsupported("Gast-Memory-Write wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "Gast-Memory-Write wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     fn read_reg_u64(&self, _reg: u32) -> Result<u64> {
-        Err(Error::Unsupported("Register-Read wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "Register-Read wird von diesem Backend nicht unterstützt",
+        ))
     }
 
     fn write_reg_u64(&mut self, _reg: u32, _value: u64) -> Result<()> {
-        Err(Error::Unsupported("Register-Write wird von diesem Backend nicht unterstützt"))
+        Err(Error::Unsupported(
+            "Register-Write wird von diesem Backend nicht unterstützt",
+        ))
     }
 }
 

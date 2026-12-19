@@ -3,6 +3,7 @@
 
 mod api;
 mod guest;
+pub mod guest_sdk;
 
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -12,13 +13,13 @@ use bruh_core::{Error, GuestPhys, Result};
 use crate::{Backend, ExitReason};
 
 use api::{
-    alloc_ram, check, free_ram, WhpxApi, WhvRegisterValue, WhvRunVpExitContext, WhvSegment,
-    WhvTable, EXIT_HYPERCALL, EXIT_MEMORY_ACCESS, EXIT_X64_HALT, EXIT_X64_IO_PORT_ACCESS,
+    EXIT_HYPERCALL, EXIT_MEMORY_ACCESS, EXIT_X64_HALT, EXIT_X64_IO_PORT_ACCESS,
     PROP_EXTENDED_VM_EXITS, PROP_PROCESSOR_COUNT, REG_CR0, REG_CR3, REG_CR4, REG_CS, REG_DS,
     REG_EFER, REG_ES, REG_FS, REG_GDTR, REG_GS, REG_IDTR, REG_RAX, REG_RFLAGS, REG_RIP, REG_RSP,
-    REG_SS,
+    REG_SS, WhpxApi, WhvRegisterValue, WhvRunVpExitContext, WhvSegment, WhvTable, alloc_ram, check,
+    free_ram,
 };
-use guest::{GuestMode, CODE, MMIO_GPA, RAM_SIZE, RSP, STORE_LEN};
+use guest::{CODE, GuestMode, MMIO_GPA, RAM_SIZE, RSP, STORE_LEN};
 
 struct VpGuard {
     partition: *mut c_void,
@@ -84,6 +85,20 @@ pub enum WhpxGuestMode {
     Flat32FramebufferBadPitch,
     /// Flacher Protected Mode. Programmiert Scanout, triggert Present, liest Register zurück.
     Flat32FramebufferReadback,
+    /// Flacher Protected Mode. Syscall-Port-POC (Alloc/Event/SetEvent).
+    Flat32SyscallSmoke,
+    /// Flacher Protected Mode. Vertikaler Slice: Syscalls + DebugCon + Framebuffer.
+    Flat32KernelHello,
+    /// POC: Gast schreibt GPU-Command-Buffer in RAM und klingelt GPU-MMIO Doorbell.
+    Flat32GpuMmio,
+    /// Liest BootInfo v2 und gibt Marker auf DebugCon aus.
+    Flat32BootInfoSmoke,
+    /// Liest Mount-Table aus BootInfo und gibt Marker aus.
+    Flat32MountInfoSmoke,
+    /// Liest Mount-Count/Flags via Kernel-Syscalls.
+    Flat32MountSyscallSmoke,
+    /// OpenMount auf key-required Mount -> Fehlerstatus.
+    Flat32OpenMountBlockedSmoke,
 }
 
 impl WhpxGuestMode {
@@ -100,6 +115,13 @@ impl WhpxGuestMode {
             Self::Flat32FramebufferPadded => GuestMode::Flat32FramebufferPadded,
             Self::Flat32FramebufferBadPitch => GuestMode::Flat32FramebufferBadPitch,
             Self::Flat32FramebufferReadback => GuestMode::Flat32FramebufferReadback,
+            Self::Flat32SyscallSmoke => GuestMode::Flat32SyscallSmoke,
+            Self::Flat32KernelHello => GuestMode::Flat32KernelHello,
+            Self::Flat32GpuMmio => GuestMode::Flat32GpuMmio,
+            Self::Flat32BootInfoSmoke => GuestMode::Flat32BootInfoSmoke,
+            Self::Flat32MountInfoSmoke => GuestMode::Flat32MountInfoSmoke,
+            Self::Flat32MountSyscallSmoke => GuestMode::Flat32MountSyscallSmoke,
+            Self::Flat32OpenMountBlockedSmoke => GuestMode::Flat32OpenMountBlockedSmoke,
         }
     }
 }
@@ -146,193 +168,9 @@ fn table_register() -> WhvRegisterValue {
     })
 }
 
-fn reg_from_index(index: u8) -> Option<u32> {
-    Some(match index & 0x7 {
-        0 => api::REG_RAX,
-        1 => api::REG_RCX,
-        2 => api::REG_RDX,
-        3 => api::REG_RBX,
-        4 => api::REG_RSP,
-        5 => api::REG_RBP,
-        6 => api::REG_RSI,
-        7 => api::REG_RDI,
-        _ => return None,
-    })
-}
-
-fn decode_instruction_len(bytes: &[u8], available: usize) -> Option<u8> {
-    let mut i = 0usize;
-    let mut has_rex = false;
-    let mut operand16 = false;
-    while i < available.min(bytes.len()) {
-        match bytes[i] {
-            0x66 => { operand16 = true; i += 1; }
-            0x67 | 0xf0 | 0xf2 | 0xf3 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
-            0x40..=0x4f => { has_rex = true; i += 1; }
-            _ => break,
-        }
-    }
-    let op = *bytes.get(i)?;
-    let rest = |n: usize| -> Option<u8> { Some((i + n) as u8) };
-    let modrm_len = |at: usize| -> Option<usize> {
-        let modrm = *bytes.get(at)?;
-        let modbits = modrm >> 6;
-        let rm = modrm & 7;
-        let sib = modbits != 3 && rm == 4;
-        let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
-        Some(1 + if sib { 1 } else { 0 } + disp)
-    };
-    match op {
-        0xa0 | 0xa2 | 0xe4 | 0xe5 | 0xe6 | 0xe7 => rest(2), // + imm8
-        0xa1 | 0xa3 if has_rex => rest(9),      // moffs64 with REX.W (approx)
-        0xa1 | 0xa3 => rest(5),                  // moffs16/32
-        0xc7 => {
-            let ml = modrm_len(i + 1)?;
-            let imm = if operand16 { 2 } else { 4 };
-            rest(1 + ml + imm)
-        }
-        0x88..=0x8b => {
-            let ml = modrm_len(i + 1)?;
-            rest(1 + ml)
-        }
-        0x0f => {
-            let op2 = *bytes.get(i + 1)?;
-            match op2 {
-                0xb6 | 0xb7 | 0xbe | 0xbf => {
-                    let ml = modrm_len(i + 2)?;
-                    rest(2 + ml)
-                }
-                _ => None,
-            }
-        }
-        0xf4 => rest(1),
-        _ => None,
-    }
-}
-
-fn modrm_parts(bytes: &[u8], at: usize) -> Option<(u8, u8, u8)> {
-    let modrm = *bytes.get(at)?;
-    Some((modrm >> 6, (modrm >> 3) & 7, modrm & 7))
-}
-
-fn decode_store_source(bytes: &[u8]) -> Option<(StoreSource, u8)> {
-    let mut i = 0usize;
-    let mut rex = 0u8;
-    let mut operand16 = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        match b {
-            0x66 => { operand16 = true; i += 1; }
-            0x67 | 0xf2 | 0xf3 | 0xf0 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
-            0x40..=0x4f => { rex = b; i += 1; }
-            _ => break,
-        }
-    }
-    let opcode = *bytes.get(i)?;
-    match opcode {
-        0x88 => {
-            let (_modbits, reg, _rm) = modrm_parts(bytes, i + 1)?;
-            let reg = reg | if rex & 0x04 != 0 { 8 } else { 0 };
-            Some((StoreSource::Reg(reg_from_index(reg)?), 1))
-        }
-        0x89 => {
-            let (_modbits, reg, _rm) = modrm_parts(bytes, i + 1)?;
-            let reg = reg | if rex & 0x04 != 0 { 8 } else { 0 };
-            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-            Some((StoreSource::Reg(reg_from_index(reg)?), size))
-        }
-        0xc6 => {
-            let ml = modrm_len_at(bytes, i + 1)?;
-            let imm = *bytes.get(i + 1 + ml)? as u64;
-            Some((StoreSource::Imm(imm), 1))
-        }
-        0xc7 => {
-            let ml = modrm_len_at(bytes, i + 1)?;
-            let imm_off = i + 1 + ml;
-            let size = if operand16 { 2u8 } else { 4u8 };
-            let imm = if operand16 {
-                u16::from_le_bytes(bytes.get(imm_off..imm_off + 2)?.try_into().ok()?) as u64
-            } else {
-                u32::from_le_bytes(bytes.get(imm_off..imm_off + 4)?.try_into().ok()?) as u64
-            };
-            Some((StoreSource::Imm(imm), size))
-        }
-        0xa2 => Some((StoreSource::Reg(api::REG_RAX), 1)),
-        0xa3 => {
-            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-            Some((StoreSource::Reg(api::REG_RAX), size))
-        }
-        _ => None,
-    }
-}
-
-fn modrm_len_at(bytes: &[u8], at: usize) -> Option<usize> {
-    let modrm = *bytes.get(at)?;
-    let modbits = modrm >> 6;
-    let rm = modrm & 7;
-    let sib = modbits != 3 && rm == 4;
-    let disp = match modbits { 0 if rm == 5 => 4, 0 => 0, 1 => 1, 2 => 4, _ => 0 };
-    Some(1 + if sib { 1 } else { 0 } + disp)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StoreSource {
-    Reg(u32),
-    Imm(u64),
-}
-
-fn decode_load_destination(bytes: &[u8]) -> Option<(u32, u8)> {
-    let mut i = 0usize;
-    let mut rex = 0u8;
-    let mut operand16 = false;
-    while i < bytes.len() {
-        let b = bytes[i];
-        match b {
-            0x66 => { operand16 = true; i += 1; }
-            0x67 | 0xf2 | 0xf3 | 0xf0 | 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => { i += 1; }
-            0x40..=0x4f => { rex = b; i += 1; }
-            _ => break,
-        }
-    }
-    let opcode = *bytes.get(i)?;
-    match opcode {
-        0x8a => {
-            let modrm = *bytes.get(i + 1)?;
-            let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
-            Some((reg_from_index(reg)?, 1))
-        }
-        0x8b => {
-            let modrm = *bytes.get(i + 1)?;
-            let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
-            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-            Some((reg_from_index(reg)?, size))
-        }
-        0xa0 => Some((api::REG_RAX, 1)),
-        0xa1 => {
-            let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-            Some((api::REG_RAX, size))
-        }
-        0x0f => {
-            let op2 = *bytes.get(i + 1)?;
-            match op2 {
-                0xb6 | 0xbe => { // movzx/movsx r, r/m8
-                    let modrm = *bytes.get(i + 2)?;
-                    let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
-                    let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-                    Some((reg_from_index(reg)?, size))
-                }
-                0xb7 | 0xbf => { // movzx/movsx r, r/m16
-                    let modrm = *bytes.get(i + 2)?;
-                    let reg = ((modrm >> 3) & 7) | if rex & 0x04 != 0 { 8 } else { 0 };
-                    let size = if rex & 0x08 != 0 { 8 } else if operand16 { 2 } else { 4 };
-                    Some((reg_from_index(reg)?, size))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
+pub use crate::x86_decode::{
+    StoreSource, decode_instruction_len, decode_load_destination, decode_store_source,
+};
 
 fn initial_registers(mode: WhpxGuestMode) -> Vec<(u32, WhvRegisterValue)> {
     let long_mode = matches!(mode, WhpxGuestMode::Long64Mmio);
@@ -525,7 +363,8 @@ impl WhpxBackend {
         if end > self.ram.size {
             return Err(Error::InvalidAddress(gpa));
         }
-        let host = unsafe { std::slice::from_raw_parts_mut(self.ram.ptr.cast::<u8>(), self.ram.size) };
+        let host =
+            unsafe { std::slice::from_raw_parts_mut(self.ram.ptr.cast::<u8>(), self.ram.size) };
         host[start..end].copy_from_slice(data);
         Ok(())
     }
@@ -573,7 +412,9 @@ impl WhpxBackend {
 
     /// Liest einen kompakten Register-Snapshot (Trace/Debug).
     pub fn snapshot(&self) -> Result<crate::CpuSnapshot> {
-        let names = [REG_RIP, REG_RSP, REG_RAX, REG_RFLAGS, REG_CR0, REG_CR3, REG_CR4, REG_EFER];
+        let names = [
+            REG_RIP, REG_RSP, REG_RAX, REG_RFLAGS, REG_CR0, REG_CR3, REG_CR4, REG_EFER,
+        ];
         let mut values = [WhvRegisterValue::from_u64(0); 8];
         check(
             unsafe {
@@ -622,13 +463,16 @@ impl WhpxBackend {
     ///  [24..26]=PortNumber, [32..40]=Rax`.
     fn handle_io_port(&mut self, bytes: &[u8]) -> Result<ExitReason> {
         let instruction_length = bytes[0] as u64;
-        let access_info =
-            u32::from_le_bytes(bytes[20..24].try_into().expect("4 Bytes AccessInfo"));
+        let access_info = u32::from_le_bytes(bytes[20..24].try_into().expect("4 Bytes AccessInfo"));
         let port = u16::from_le_bytes(bytes[24..26].try_into().expect("2 Bytes PortNumber"));
         let rax = u64::from_le_bytes(bytes[32..40].try_into().expect("8 Bytes Rax"));
         let is_write = access_info & 1 == 1;
         let access_size = ((access_info >> 1) & 0x7) as u8;
-        let len = if instruction_length == 0 { 2 } else { instruction_length };
+        let len = if instruction_length == 0 {
+            2
+        } else {
+            instruction_length
+        };
         let value = match access_size {
             1 => (rax & 0xff) as u32,
             2 => (rax & 0xffff) as u32,
@@ -657,7 +501,9 @@ impl WhpxBackend {
                 instruction_len: len as u8,
             })
         } else {
-            Err(Error::Backend("I/O-Port-Read ist im POC noch nicht implementiert"))
+            Err(Error::Backend(
+                "I/O-Port-Read ist im POC noch nicht implementiert",
+            ))
         }
     }
 
@@ -666,20 +512,20 @@ impl WhpxBackend {
     ///  [20..24] AccessInfo, [24..32] Gpa, [32..40] Gva`.
     fn handle_mmio(&mut self, bytes: &[u8], vp_instruction_length: u64) -> Result<ExitReason> {
         let byte_count = bytes[0] as usize;
-        let access_info =
-            u32::from_le_bytes(bytes[20..24].try_into().expect("4 Bytes AccessInfo"));
+        let access_info = u32::from_le_bytes(bytes[20..24].try_into().expect("4 Bytes AccessInfo"));
         let gpa = u64::from_le_bytes(bytes[24..32].try_into().expect("8 Bytes Gpa"));
         let write = access_info & 0x3 == 1;
         self.last_instruction_bytes.copy_from_slice(&bytes[4..20]);
 
         // Decoder bevorzugen: VP-Exit-Length ist bei MMIO teils unzuverlässig.
-        let instruction_length = if let Some(len) = decode_instruction_len(&self.last_instruction_bytes, byte_count) {
-            len as u64
-        } else if vp_instruction_length > 0 {
-            vp_instruction_length
-        } else {
-            STORE_LEN
-        };
+        let instruction_length =
+            if let Some(len) = decode_instruction_len(&self.last_instruction_bytes, byte_count) {
+                len as u64
+            } else if vp_instruction_length > 0 {
+                vp_instruction_length
+            } else {
+                STORE_LEN
+            };
 
         if !self.auto_handle {
             let mut value = 0u64;
@@ -706,15 +552,21 @@ impl WhpxBackend {
         }
 
         if !(MMIO_GPA..=0x0001_0014).contains(&gpa) {
-            return Err(Error::Backend("unerwartete MMIO-Adresse im POC"));
+            return Err(Error::InvalidAddress(gpa));
         }
         if !write {
-            return Err(Error::Backend("MMIO-Read ist im POC noch nicht implementiert"));
+            return Err(Error::Backend(
+                "MMIO-Read ist im POC noch nicht implementiert (auto_handle)",
+            ));
         }
 
         let instruction = &self.last_instruction_bytes[..byte_count.min(16)];
-        let (src, size) = decode_store_source(instruction)
-            .ok_or(Error::Backend("unerwartete MMIO-Instruktion im POC"))?;
+        let (src, size) = decode_store_source(instruction).ok_or_else(|| {
+            Error::BackendDetail(format!(
+                "MMIO-Write decode fehlgeschlagen: gpa=0x{gpa:x} bytes={:02x?}",
+                instruction
+            ))
+        })?;
         let value = match src {
             StoreSource::Imm(v) => v,
             StoreSource::Reg(reg) => self.read_reg_u64(reg)?,
@@ -835,13 +687,23 @@ impl Backend for WhpxBackend {
                 let id = u64::from_le_bytes(bytes[0..8].try_into().expect("Rax")) as u32;
                 let instruction_len = (context.vp.instruction_and_cr8 & 0x0f) as u64;
                 // VMCALL ist 3 Bytes; Fallback falls WHPX keine Länge liefert.
-                let len = if instruction_len == 0 { 3 } else { instruction_len };
+                let len = if instruction_len == 0 {
+                    3
+                } else {
+                    instruction_len
+                };
                 if !self.auto_handle {
-                    return Ok(ExitReason::Hypercall { id, instruction_len: len as u8 });
+                    return Ok(ExitReason::Hypercall {
+                        id,
+                        instruction_len: len as u8,
+                    });
                 }
                 self.hypercalls.push(id);
                 self.advance_rip_by(len)?;
-                Ok(ExitReason::Hypercall { id, instruction_len: len as u8 })
+                Ok(ExitReason::Hypercall {
+                    id,
+                    instruction_len: len as u8,
+                })
             }
             other => Ok(ExitReason::Unknown(other)),
         }
@@ -856,6 +718,18 @@ impl Backend for WhpxBackend {
         }
         Ok(ExitReason::BudgetExhausted)
     }
+}
+
+/// Prüft, ob WHPX auf diesem Host verfügbar ist (DLL ladbar + HypervisorPresent).
+/// Erstellt keine Partition und verändert keinen globalen Zustand.
+pub fn probe() -> Result<()> {
+    let _api = WhpxApi::load()?;
+    Ok(())
+}
+
+/// Gibt die POC-Gast-Payload-Bytes für einen Modus zurück (für ELF/Boot-Experimente).
+pub fn guest_payload(mode: WhpxGuestMode) -> Vec<u8> {
+    mode.internal().payload()
 }
 
 #[cfg(test)]
@@ -903,7 +777,10 @@ mod tests {
         let bytes = [0xC7, 0x00, 0xEF, 0xBE, 0xAD, 0xDE];
         match decode_store_source(&bytes) {
             Some((StoreSource::Imm(v), 4)) => assert_eq!(v, 0xDEAD_BEEF),
-            other => panic!("unexpected: {:?}", other.map(|(s, sz)| (matches!(s, StoreSource::Imm(_)), sz))),
+            other => panic!(
+                "unexpected: {:?}",
+                other.map(|(s, sz)| (matches!(s, StoreSource::Imm(_)), sz))
+            ),
         }
     }
 
@@ -912,7 +789,87 @@ mod tests {
         let bytes = [0x89, 0x05, 0x00, 0x00, 0x01, 0x00]; // mov [disp32], eax
         match decode_store_source(&bytes) {
             Some((StoreSource::Reg(reg), 4)) => assert_eq!(reg, api::REG_RAX),
-            other => panic!("unexpected: {:?}", other.map(|(s, sz)| (matches!(s, StoreSource::Reg(_)), sz))),
+            other => panic!(
+                "unexpected: {:?}",
+                other.map(|(s, sz)| (matches!(s, StoreSource::Reg(_)), sz))
+            ),
         }
+    }
+
+    #[test]
+    fn decode_store_89_rex_r_r9() {
+        // 44 89 0D xx xx xx xx = mov [rip/disp32], r9d (REX.R)
+        let bytes = [0x44, 0x89, 0x0D, 0x00, 0x00, 0x01, 0x00];
+        match decode_store_source(&bytes) {
+            Some((StoreSource::Reg(reg), 4)) => assert_eq!(reg, api::REG_R9),
+            other => panic!("unexpected: {:?}", other.map(|(_, sz)| sz)),
+        }
+    }
+
+    #[test]
+    fn decode_store_c7_rex_w_imm32_signextended() {
+        // 48 C7 05 xx xx xx xx FF FF FF FF = mov qword ptr [disp32], -1
+        let bytes = [
+            0x48, 0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+        ];
+        match decode_store_source(&bytes) {
+            Some((StoreSource::Imm(v), 8)) => assert_eq!(v, u64::MAX),
+            other => panic!("unexpected: {:?}", other.map(|(_, sz)| sz)),
+        }
+    }
+
+    #[test]
+    fn decode_store_c7_operand16() {
+        // 66 C7 05 xx xx xx xx 34 12 = mov word ptr [disp32], 0x1234
+        let bytes = [0x66, 0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x34, 0x12];
+        match decode_store_source(&bytes) {
+            Some((StoreSource::Imm(v), 2)) => assert_eq!(v, 0x1234),
+            other => panic!("unexpected: {:?}", other.map(|(_, sz)| sz)),
+        }
+    }
+
+    #[test]
+    fn decode_len_c7_rex_w_imm32() {
+        // REX.W C7 /0 disp32 imm32 => 3(prefix+op+modrm) + 4 disp + 4 imm = 11? Actually:
+        // 48 C7 05 disp32 imm32 => len 1 + 1 + 1 + 4 + 4 = 11
+        let bytes = [
+            0x48, 0xC7, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(11));
+    }
+
+    #[test]
+    fn decode_len_store_sib_disp32() {
+        // 89 04 25 00 00 01 00 = mov [disp32], eax (SIB form)
+        let bytes = [0x89, 0x04, 0x25, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), Some(7));
+    }
+
+    #[test]
+    fn decode_load_8a_al_disp32() {
+        let bytes = [0x8A, 0x05, 0x00, 0x00, 0x01, 0x00]; // mov al, [disp32]
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_RAX, 1)));
+    }
+
+    #[test]
+    fn decode_load_8b_rex_w_rax_disp32() {
+        // 48 8B 05 xx xx xx xx = mov rax, [rip+disp32]
+        let bytes = [0x48, 0x8B, 0x05, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_RAX, 8)));
+    }
+
+    #[test]
+    fn decode_load_8b_rex_r_r9_disp32() {
+        // 4C 8B 0D xx xx xx xx = mov r9, [rip+disp32] (REX.R + REX.W? 4C = 01001100 => W+R)
+        let bytes = [0x4C, 0x8B, 0x0D, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(decode_load_destination(&bytes), Some((api::REG_R9, 8)));
+    }
+
+    #[test]
+    fn decode_unknown_opcode_schlaegt_sauber_fehl() {
+        let bytes = [0xFF, 0x00, 0x00, 0x00]; // inc dword ptr [rax] - unsupported
+        assert_eq!(decode_instruction_len(&bytes, bytes.len()), None);
+        assert_eq!(decode_store_source(&bytes), None);
+        assert_eq!(decode_load_destination(&bytes), None);
     }
 }

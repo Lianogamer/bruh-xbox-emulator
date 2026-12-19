@@ -1,0 +1,627 @@
+use bruh_core::{Error, GuestVirt, Result};
+
+use crate::heap::GuestHeap;
+use crate::object::{
+    AddressSpaceObject, EventObject, Handle, KernelObject, ObjectTable, SemaphoreObject,
+    ThreadObject, VfsFileObject,
+};
+
+/// Symbolische Syscall-IDs (POC). Keine echten Xbox-IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Syscall {
+    /// () -> kernel abi version
+    GetAbiVersion,
+    /// (size, align) -> virt
+    Alloc,
+    /// (handle) -> 0
+    CloseHandle,
+    /// (entry, stack, name_ptr_dummy) -> handle
+    CreateThread,
+    /// (auto_reset) -> handle
+    CreateEvent,
+    /// (handle) -> 0
+    SetEvent,
+    /// (handle) -> 0
+    ResetEvent,
+    /// (initial, max) -> handle
+    CreateSemaphore,
+    /// (handle, count) -> previous_count
+    ReleaseSemaphore,
+    /// (handle) -> 0 wenn signalisiert (und ggf. auto-reset), sonst 1
+    WaitEventPoll,
+    /// (handle) -> 0 wenn acquired, sonst 1
+    WaitSemaphorePoll,
+    /// (code) -> 0
+    ExitThread,
+    /// (field_id) -> value (0=entry,1=image_base,2=image_size,3=exit_code,4=mount_table_gpa,5=mount_count,6=mount_entry_size)
+    GetBootInfo,
+    /// () -> mount_count
+    GetMountCount,
+    /// (index, field_id) -> value (0=flags[bit0=ro,bit1=requires_key],1=kind_len,2=source_len,3=target_len,4=blocked_reason[0=none,1=key_required])
+    GetMountField,
+    /// (index) -> mount handle (u32 in low bits)
+    GetMountHandle,
+    /// (handle) -> object kind tag (1=Thread,2=Event,3=Semaphore,4=AddressSpace,5=VfsMount,6=VfsFile)
+    GetObjectKind,
+    /// (index) -> mount handle if accessible, error if blocked (requires key / not available)
+    OpenMount,
+    /// (field) -> kernel stat (0=object_count,1=mount_count,2=abi_version,3=last_exit_code,4=blocked_mounts,5=readable_file_count,6=mount_objects,7=mount_handles)
+    GetKernelStat,
+    /// (mount_index) -> file count (read-only host mounts)
+    GetMountFileCount,
+    /// (mount_index, file_index, field) -> 0=size,1=name_len
+    GetMountFileInfo,
+    /// (mount_index, file_index) -> file handle (read-only)
+    OpenMountFile,
+    /// (file_handle, offset, len<=4) -> packed little-endian bytes
+    ReadFile,
+    /// (handle, field) -> generic object info (0=kind,1=type-specific)
+    GetObjectInfo,
+}
+
+pub const KERNEL_ABI_VERSION: u64 = 1;
+
+/// Ergebnis eines Syscalls (POC-Konvention).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyscallResult {
+    pub value: u64,
+}
+
+impl SyscallResult {
+    pub fn ok(value: u64) -> Self {
+        Self { value }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BootInfo {
+    pub image_base: u64,
+    pub image_size: u64,
+    pub entry: u64,
+    pub mount_table_gpa: u64,
+    pub mount_count: u64,
+    pub mount_entry_size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountInfo {
+    pub kind: String,
+    pub source: String,
+    pub target: String,
+    pub read_only: bool,
+    pub requires_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountFileInfo {
+    pub name: String,
+    pub host_path: String,
+    pub size: u64,
+}
+
+/// Minimaler Kernelzustand für Objekt-/Syscall-Skelett.
+#[derive(Debug)]
+pub struct KernelState {
+    pub objects: ObjectTable,
+    pub heap: GuestHeap,
+    pub next_thread_name: u32,
+    pub boot_info: BootInfo,
+    pub last_exit_code: Option<u32>,
+    pub mounts: Vec<MountInfo>,
+    pub mount_handles: Vec<crate::object::Handle>,
+    pub mount_files: Vec<Vec<MountFileInfo>>, // parallel zu mounts
+}
+
+impl KernelState {
+    pub fn new(heap_base: GuestVirt, heap_size: u64) -> Result<Self> {
+        Ok(Self {
+            objects: ObjectTable::new(),
+            heap: GuestHeap::new(heap_base, heap_size)?,
+            next_thread_name: 1,
+            boot_info: BootInfo::default(),
+            last_exit_code: None,
+            mounts: Vec::new(),
+            mount_handles: Vec::new(),
+            mount_files: Vec::new(),
+        })
+    }
+
+    pub fn dispatch(&mut self, call: Syscall, args: &[u64]) -> Result<SyscallResult> {
+        match call {
+            Syscall::GetAbiVersion => Ok(SyscallResult::ok(KERNEL_ABI_VERSION)),
+            Syscall::Alloc => {
+                let size = *args.get(0).ok_or(Error::Unsupported("Alloc: size fehlt"))?;
+                let align = *args.get(1).unwrap_or(&0x10);
+                let ptr = self.heap.alloc(size, align)?;
+                Ok(SyscallResult::ok(ptr.0))
+            }
+            Syscall::CloseHandle => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("CloseHandle: handle fehlt"))?
+                        as u32,
+                );
+                self.objects.close(h)?;
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::CreateThread => {
+                let entry = GuestVirt(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("CreateThread: entry fehlt"))?,
+                );
+                let stack = GuestVirt(
+                    *args
+                        .get(1)
+                        .ok_or(Error::Unsupported("CreateThread: stack fehlt"))?,
+                );
+                let name = format!("thread-{}", self.next_thread_name);
+                self.next_thread_name += 1;
+                let h = self.objects.insert(KernelObject::Thread(ThreadObject {
+                    name,
+                    entry,
+                    stack,
+                    suspended: false,
+                    exited: None,
+                }));
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::CreateEvent => {
+                let auto_reset = *args.get(0).unwrap_or(&0) != 0;
+                let h = self.objects.insert(KernelObject::Event(EventObject {
+                    name: "event".into(),
+                    signaled: false,
+                    auto_reset,
+                }));
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::SetEvent => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("SetEvent: handle fehlt"))?
+                        as u32,
+                );
+                let ev = self.objects.get_mut(h)?.as_event_mut()?;
+                ev.signaled = true;
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::ResetEvent => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("ResetEvent: handle fehlt"))?
+                        as u32,
+                );
+                let ev = self.objects.get_mut(h)?.as_event_mut()?;
+                ev.signaled = false;
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::CreateSemaphore => {
+                let initial = *args.get(0).unwrap_or(&0) as u32;
+                let max = (*args.get(1).unwrap_or(&(initial as u64).max(1))) as u32;
+                if max == 0 || initial > max {
+                    return Err(Error::Unsupported("Semaphore-Parameter ungueltig"));
+                }
+                let h = self
+                    .objects
+                    .insert(KernelObject::Semaphore(SemaphoreObject {
+                        name: "semaphore".into(),
+                        count: initial,
+                        max,
+                    }));
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::ReleaseSemaphore => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("ReleaseSemaphore: handle fehlt"))?
+                        as u32,
+                );
+                let count = *args.get(1).unwrap_or(&1) as u32;
+                let sem = self.objects.get_mut(h)?.as_semaphore_mut()?;
+                let prev = sem.count;
+                let next = sem.count.checked_add(count).ok_or(Error::OutOfBounds {
+                    addr: sem.count as u64,
+                    len: count as u64,
+                })?;
+                if next > sem.max {
+                    return Err(Error::OutOfBounds {
+                        addr: sem.count as u64,
+                        len: count as u64,
+                    });
+                }
+                sem.count = next;
+                Ok(SyscallResult::ok(prev as u64))
+            }
+            Syscall::WaitEventPoll => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("WaitEventPoll: handle fehlt"))?
+                        as u32,
+                );
+                let ev = self.objects.get_mut(h)?.as_event_mut()?;
+                if ev.signaled {
+                    if ev.auto_reset {
+                        ev.signaled = false;
+                    }
+                    Ok(SyscallResult::ok(0))
+                } else {
+                    Ok(SyscallResult::ok(1))
+                }
+            }
+            Syscall::WaitSemaphorePoll => {
+                let h = Handle(
+                    *args
+                        .get(0)
+                        .ok_or(Error::Unsupported("WaitSemaphorePoll: handle fehlt"))?
+                        as u32,
+                );
+                let sem = self.objects.get_mut(h)?.as_semaphore_mut()?;
+                if sem.count > 0 {
+                    sem.count -= 1;
+                    Ok(SyscallResult::ok(0))
+                } else {
+                    Ok(SyscallResult::ok(1))
+                }
+            }
+            Syscall::ExitThread => {
+                let code = *args.get(0).unwrap_or(&0) as u32;
+                self.last_exit_code = Some(code);
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::GetBootInfo => {
+                let field = *args.get(0).unwrap_or(&0);
+                let v = match field {
+                    0 => self.boot_info.entry,
+                    1 => self.boot_info.image_base,
+                    2 => self.boot_info.image_size,
+                    3 => self.last_exit_code.unwrap_or(u32::MAX) as u64,
+                    4 => self.boot_info.mount_table_gpa,
+                    5 => self.boot_info.mount_count,
+                    6 => self.boot_info.mount_entry_size,
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetMountCount => Ok(SyscallResult::ok(self.mounts.len() as u64)),
+            Syscall::GetMountField => {
+                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let field = *args.get(1).unwrap_or(&u64::MAX);
+                let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
+                let v = match field {
+                    0 => ((m.read_only as u64) & 1) | (((m.requires_key as u64) & 1) << 1),
+                    1 => m.kind.len() as u64,
+                    2 => m.source.len() as u64,
+                    3 => m.target.len() as u64,
+                    4 => if m.requires_key { 1 } else { 0 }, // blocked_reason: 0=none,1=key_required
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetMountHandle => {
+                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let Some(h) = self.mount_handles.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::GetObjectKind => {
+                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let h = crate::object::Handle(raw);
+                let obj = self.objects.get(h)?;
+                let tag = match obj.kind() {
+                    crate::object::ObjectKind::Thread => 1,
+                    crate::object::ObjectKind::Event => 2,
+                    crate::object::ObjectKind::Semaphore => 3,
+                    crate::object::ObjectKind::AddressSpace => 4,
+                    crate::object::ObjectKind::VfsMount => 5,
+                    crate::object::ObjectKind::VfsFile => 6,
+                };
+                Ok(SyscallResult::ok(tag))
+            }
+            Syscall::OpenMount => {
+                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
+                if m.requires_key {
+                    return Err(Error::KeyRequired("mount blocked: key required"));
+                }
+                let Some(h) = self.mount_handles.get(idx) else { return Err(Error::Unsupported("mount handle missing")); };
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::GetKernelStat => {
+                let field = *args.get(0).unwrap_or(&u64::MAX);
+                let blocked_mounts = self.mounts.iter().filter(|m| m.requires_key).count() as u64;
+                let readable_file_count = self.mount_files.iter().map(|v| v.len() as u64).sum::<u64>();
+                let v = match field {
+                    0 => self.objects.len() as u64,
+                    1 => self.mounts.len() as u64,
+                    2 => KERNEL_ABI_VERSION,
+                    3 => self.last_exit_code.unwrap_or(u32::MAX) as u64,
+                    4 => blocked_mounts,
+                    5 => readable_file_count,
+                    6 => self.mounts.len() as u64, // mount objects registered
+                    7 => self.mount_handles.len() as u64,
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetMountFileCount => {
+                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
+                if m.requires_key { return Err(Error::KeyRequired("mount blocked: key required")); }
+                let count = self.mount_files.get(idx).map(|v| v.len()).unwrap_or(0);
+                Ok(SyscallResult::ok(count as u64))
+            }
+            Syscall::GetMountFileInfo => {
+                let midx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let fidx = *args.get(1).unwrap_or(&u64::MAX) as usize;
+                let field = *args.get(2).unwrap_or(&u64::MAX);
+                let Some(m) = self.mounts.get(midx) else { return Err(Error::Unsupported("mount index out of bounds")); };
+                if m.requires_key { return Err(Error::KeyRequired("mount blocked: key required")); }
+                let Some(list) = self.mount_files.get(midx) else { return Err(Error::OutOfBounds { addr: fidx as u64, len: 0 }); };
+                let Some(f) = list.get(fidx) else { return Err(Error::OutOfBounds { addr: fidx as u64, len: list.len() as u64 }); };
+                let v = match field {
+                    0 => f.size,
+                    1 => f.name.len() as u64,
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::OpenMountFile => {
+                let midx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let fidx = *args.get(1).unwrap_or(&u64::MAX) as usize;
+                let Some(m) = self.mounts.get(midx).cloned() else { return Err(Error::Unsupported("mount index out of bounds")); };
+                if m.requires_key { return Err(Error::KeyRequired("mount blocked: key required")); }
+                if !m.read_only { return Err(Error::Unsupported("only read-only mounts supported")); }
+                let Some(list) = self.mount_files.get(midx) else { return Err(Error::OutOfBounds { addr: fidx as u64, len: 0 }); };
+                let Some(f) = list.get(fidx).cloned() else { return Err(Error::OutOfBounds { addr: fidx as u64, len: list.len() as u64 }); };
+                // Safety: allow only regular file paths that resolve under mount source for host-dir mounts.
+                if m.kind == "host-dir" {
+                    let root = std::path::PathBuf::from(&m.source);
+                    let root_c = std::fs::canonicalize(&root).map_err(|_| Error::Io("mount source not accessible"))?;
+                    let file_c = std::fs::canonicalize(&f.host_path).map_err(|_| Error::Io("file not accessible"))?;
+                    if !file_c.starts_with(&root_c) { return Err(Error::Unsupported("path escapes mount root")); }
+                    let meta = std::fs::metadata(&file_c).map_err(|_| Error::Io("file metadata unreadable"))?;
+                    if !meta.is_file() { return Err(Error::Unsupported("not a regular file")); }
+                } else if m.kind == "host-file" {
+                    // only the declared source file itself
+                    let src_c = std::fs::canonicalize(&m.source).map_err(|_| Error::Io("mount source not accessible"))?;
+                    let file_c = std::fs::canonicalize(&f.host_path).map_err(|_| Error::Io("file not accessible"))?;
+                    if file_c != src_c { return Err(Error::Unsupported("file not in mount")); }
+                } else {
+                    return Err(Error::Unsupported("mount kind has no readable host files"));
+                }
+                let h = self.objects.insert(KernelObject::VfsFile(VfsFileObject {
+                    mount_index: midx as u32,
+                    host_path: f.host_path,
+                    guest_name: f.name,
+                    size: f.size,
+                    read_only: true,
+                }));
+                Ok(SyscallResult::ok(h.0 as u64))
+            }
+            Syscall::ReadFile => {
+                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let offset = *args.get(1).unwrap_or(&0);
+                let len = (*args.get(2).unwrap_or(&0)).min(4) as usize;
+                let h = Handle(raw);
+                let obj = self.objects.get(h)?;
+                let file = obj.as_vfs_file()?;
+                if len == 0 { return Ok(SyscallResult::ok(0)); }
+                let mut buf = [0u8; 4];
+                use std::io::{Read, Seek, SeekFrom};
+                let mut f = std::fs::File::open(&file.host_path).map_err(|_| Error::Io("file open failed"))?;
+                f.seek(SeekFrom::Start(offset)).map_err(|_| Error::OutOfBounds { addr: offset, len: len as u64 })?;
+                let n = f.read(&mut buf[..len]).map_err(|_| Error::Io("file read failed"))?;
+                let mut v = 0u64;
+                for i in 0..n { v |= (buf[i] as u64) << (8 * i); }
+                // return n in bits 32..39, data in low 32 bits
+                v |= ((n as u64) & 0xff) << 32;
+                Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetObjectInfo => {
+                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let field = *args.get(1).unwrap_or(&0);
+                let h = Handle(raw);
+                let obj = self.objects.get(h)?;
+                let kind_tag = match obj.kind() {
+                    crate::object::ObjectKind::Thread => 1u64,
+                    crate::object::ObjectKind::Event => 2,
+                    crate::object::ObjectKind::Semaphore => 3,
+                    crate::object::ObjectKind::AddressSpace => 4,
+                    crate::object::ObjectKind::VfsMount => 5,
+                    crate::object::ObjectKind::VfsFile => 6,
+                };
+                if field == 0 { return Ok(SyscallResult::ok(kind_tag)); }
+                let v = match obj {
+                    KernelObject::Thread(t) => match field { 1 => if t.exited.is_some(){1}else{0}, 2 => t.exited.unwrap_or(u32::MAX) as u64, 3 => if t.suspended{1}else{0}, _ => u64::MAX },
+                    KernelObject::Event(e) => match field { 1 => if e.signaled{1}else{0}, 2 => if e.auto_reset{1}else{0}, _ => u64::MAX },
+                    KernelObject::Semaphore(s) => match field { 1 => s.count as u64, 2 => s.max as u64, _ => u64::MAX },
+                    KernelObject::AddressSpace(_) => u64::MAX,
+                    KernelObject::VfsMount(m) => match field { 1 => if m.read_only{1}else{0}, 2 => if m.requires_key{1}else{0}, 3 => if m.requires_key{1}else{0}, 4 => m.kind.len() as u64, 5 => m.source.len() as u64, 6 => m.target.len() as u64, _ => u64::MAX },
+                    KernelObject::VfsFile(f) => match field { 1 => (f.size & 0xffff_ffff) as u64, 2 => (f.size >> 32) as u64, 3 => f.guest_name.len() as u64, 4 => f.mount_index as u64, 5 => if f.read_only{1}else{0}, _ => u64::MAX },
+                };
+                Ok(SyscallResult::ok(v))
+            }
+        }
+    }
+
+    /// Convenience für Tests/Demo: erzeugt ein Address-Space-Objekt.
+    pub fn create_address_space(&mut self, name: impl Into<String>) -> Handle {
+        self.objects
+            .insert(KernelObject::AddressSpace(AddressSpaceObject {
+                name: name.into(),
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abi_version_syscall() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        let r = k.dispatch(Syscall::GetAbiVersion, &[]).unwrap();
+        assert_eq!(r.value, KERNEL_ABI_VERSION);
+    }
+
+    #[test]
+    fn mount_syscalls() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        k.mounts.push(MountInfo { kind: "host-file".into(), source: "a.bin".into(), target: "/homebrew/image".into(), read_only: true, requires_key: false });
+        k.mounts.push(MountInfo { kind: "xex-image".into(), source: "game.xex".into(), target: "/title/image.xex".into(), read_only: true, requires_key: true });
+        assert_eq!(k.dispatch(Syscall::GetMountCount, &[]).unwrap().value, 2);
+        assert_eq!(k.dispatch(Syscall::GetMountField, &[0,0]).unwrap().value, 0b01); // ro
+        assert_eq!(k.dispatch(Syscall::GetMountField, &[1,0]).unwrap().value, 0b11); // ro+requires_key
+        assert_eq!(k.dispatch(Syscall::GetMountField, &[1,1]).unwrap().value, "xex-image".len() as u64);
+        assert_eq!(k.dispatch(Syscall::GetMountField, &[0,4]).unwrap().value, 0); // none
+        assert_eq!(k.dispatch(Syscall::GetMountField, &[1,4]).unwrap().value, 1); // key_required
+    }
+
+    #[test]
+    fn open_mount_blocks_key_required() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        let h0 = k.objects.insert(KernelObject::VfsMount(crate::object::VfsMountObject {
+            kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false
+        }));
+        let h1 = k.objects.insert(KernelObject::VfsMount(crate::object::VfsMountObject {
+            kind: "xex-image".into(), source: "game.xex".into(), target: "/title/image.xex".into(), read_only: true, requires_key: true
+        }));
+        k.mounts.push(MountInfo { kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false });
+        k.mount_handles.push(h0);
+        k.mounts.push(MountInfo { kind: "xex-image".into(), source: "game.xex".into(), target: "/title/image.xex".into(), read_only: true, requires_key: true });
+        k.mount_handles.push(h1);
+        assert_eq!(k.dispatch(Syscall::OpenMount, &[0]).unwrap().value, h0.0 as u64);
+        let err = k.dispatch(Syscall::OpenMount, &[1]).unwrap_err();
+        assert!(matches!(err, Error::KeyRequired(_)));
+    }
+
+    #[test]
+    fn mount_file_open_and_read_readonly() {
+        let dir = std::env::temp_dir().join("bruh_vfs_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("hello.txt");
+        std::fs::write(&file, b"HELLO").unwrap();
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        k.mounts.push(MountInfo { kind: "host-dir".into(), source: dir.to_string_lossy().to_string(), target: "/host".into(), read_only: true, requires_key: false });
+        k.mount_files.push(vec![MountFileInfo { name: "hello.txt".into(), host_path: file.to_string_lossy().to_string(), size: 5 }]);
+        k.mount_handles.push(Handle::INVALID); // not needed for file API
+
+        assert_eq!(k.dispatch(Syscall::GetMountFileCount, &[0]).unwrap().value, 1);
+        assert_eq!(k.dispatch(Syscall::GetMountFileInfo, &[0,0,0]).unwrap().value, 5);
+        let h = k.dispatch(Syscall::OpenMountFile, &[0,0]).unwrap().value as u32;
+        assert_eq!(k.dispatch(Syscall::GetObjectKind, &[h as u64]).unwrap().value, 6);
+        let r = k.dispatch(Syscall::ReadFile, &[h as u64, 0, 4]).unwrap().value;
+        let n = ((r >> 32) & 0xff) as usize;
+        let mut bytes = [0u8;4];
+        for i in 0..n { bytes[i] = ((r >> (8*i)) & 0xff) as u8; }
+        assert_eq!(&bytes[..n], b"HELL");
+    }
+
+    #[test]
+    fn mount_file_apis_block_key_required() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        k.mounts.push(MountInfo { kind: "xex-image".into(), source: "game.xex".into(), target: "/title/image.xex".into(), read_only: true, requires_key: true });
+        k.mount_files.push(vec![MountFileInfo { name: "image.xex".into(), host_path: "game.xex".into(), size: 123 }]);
+        k.mount_handles.push(Handle::INVALID);
+        assert!(matches!(k.dispatch(Syscall::GetMountFileCount, &[0]).unwrap_err(), Error::KeyRequired(_)));
+        assert!(matches!(k.dispatch(Syscall::OpenMountFile, &[0,0]).unwrap_err(), Error::KeyRequired(_)));
+    }
+
+    #[test]
+    fn object_info_and_kernel_stats() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        k.mounts.push(MountInfo { kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false });
+        k.mount_files.push(vec![MountFileInfo { name: "a.txt".into(), host_path: "a.txt".into(), size: 5 }]);
+        let h = k.objects.insert(KernelObject::VfsMount(crate::object::VfsMountObject { kind:"host-dir".into(), source:".".into(), target:"/host".into(), read_only:true, requires_key:false }));
+        k.mount_handles.push(h);
+        assert_eq!(k.dispatch(Syscall::GetKernelStat, &[4]).unwrap().value, 0); // blocked_mounts
+        assert_eq!(k.dispatch(Syscall::GetKernelStat, &[5]).unwrap().value, 1); // readable_file_count
+        assert_eq!(k.dispatch(Syscall::GetObjectInfo, &[h.0 as u64, 0]).unwrap().value, 5);
+        assert_eq!(k.dispatch(Syscall::GetObjectInfo, &[h.0 as u64, 1]).unwrap().value, 1); // read_only
+        assert_eq!(k.dispatch(Syscall::GetObjectInfo, &[h.0 as u64, 2]).unwrap().value, 0); // requires_key
+    }
+
+    #[test]
+    fn mount_handle_and_object_kind() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        let h = k.objects.insert(KernelObject::VfsMount(crate::object::VfsMountObject {
+            kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false
+        }));
+        k.mounts.push(MountInfo { kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false });
+        k.mount_handles.push(h);
+        let got = k.dispatch(Syscall::GetMountHandle, &[0]).unwrap().value as u32;
+        assert_eq!(got, h.0);
+        assert_eq!(k.dispatch(Syscall::GetObjectKind, &[got as u64]).unwrap().value, 5);
+    }
+
+    #[test]
+    fn bootinfo_mount_fields() {
+        let mut k = KernelState::new(GuestVirt(0x1000), 0x1000).unwrap();
+        k.boot_info = BootInfo { image_base: 0x7000, image_size: 0x123, entry: 0x7010, mount_table_gpa: 0x6100, mount_count: 2, mount_entry_size: 64 };
+        assert_eq!(k.dispatch(Syscall::GetBootInfo, &[0]).unwrap().value, 0x7010);
+        assert_eq!(k.dispatch(Syscall::GetBootInfo, &[4]).unwrap().value, 0x6100);
+        assert_eq!(k.dispatch(Syscall::GetBootInfo, &[5]).unwrap().value, 2);
+        assert_eq!(k.dispatch(Syscall::GetBootInfo, &[6]).unwrap().value, 64);
+    }
+
+    #[test]
+    fn alloc_ueber_syscall() {
+        let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1000).unwrap();
+        let r = k.dispatch(Syscall::Alloc, &[0x20, 0x10]).unwrap();
+        assert_eq!(r.value, 0x1000_0000);
+        let r2 = k.dispatch(Syscall::Alloc, &[0x8, 0x10]).unwrap();
+        assert_eq!(r2.value, 0x1000_0020);
+    }
+
+    #[test]
+    fn thread_event_semaphore_lebenszyklus() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        let t = k
+            .dispatch(Syscall::CreateThread, &[0x1111, 0x8000])
+            .unwrap()
+            .value as u32;
+        let e = k.dispatch(Syscall::CreateEvent, &[0]).unwrap().value as u32;
+        let s = k.dispatch(Syscall::CreateSemaphore, &[0, 2]).unwrap().value as u32;
+
+        k.dispatch(Syscall::SetEvent, &[e as u64]).unwrap();
+        assert!(
+            k.objects
+                .get(Handle(e))
+                .unwrap()
+                .as_event()
+                .unwrap()
+                .signaled
+        );
+
+        let prev = k
+            .dispatch(Syscall::ReleaseSemaphore, &[s as u64, 1])
+            .unwrap()
+            .value;
+        assert_eq!(prev, 0);
+        assert_eq!(
+            k.objects
+                .get(Handle(s))
+                .unwrap()
+                .as_semaphore()
+                .unwrap()
+                .count,
+            1
+        );
+
+        k.dispatch(Syscall::CloseHandle, &[t as u64]).unwrap();
+        assert!(k.objects.get(Handle(t)).is_err());
+    }
+
+    #[test]
+    fn close_invalid_handle_fehlt() {
+        let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+        assert_eq!(
+            k.dispatch(Syscall::CloseHandle, &[0]).unwrap_err(),
+            Error::InvalidHandle
+        );
+    }
+}

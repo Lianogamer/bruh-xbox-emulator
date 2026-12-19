@@ -1,0 +1,249 @@
+use bruh_core::bus::{BusResult, IoDevice};
+use bruh_core::{Error, Result};
+
+use crate::syscall::{KernelState, Syscall, SyscallResult};
+
+pub const SYSCALL_PORT_OP: u16 = 0x00E0;
+pub const SYSCALL_PORT_ARG0: u16 = 0x00E1;
+pub const SYSCALL_PORT_ARG1: u16 = 0x00E2;
+pub const SYSCALL_PORT_ARG2: u16 = 0x00E3;
+pub const SYSCALL_PORT_STATUS: u16 = 0x00E4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum SyscallOp {
+    GetAbiVersion = 0,
+    Alloc = 1,
+    CloseHandle = 2,
+    CreateThread = 3,
+    CreateEvent = 4,
+    SetEvent = 5,
+    ResetEvent = 6,
+    CreateSemaphore = 7,
+    ReleaseSemaphore = 8,
+    WaitEventPoll = 9,
+    WaitSemaphorePoll = 10,
+    ExitThread = 11,
+    GetBootInfo = 12,
+    GetMountCount = 13,
+    GetMountField = 14,
+    GetMountHandle = 15,
+    GetObjectKind = 16,
+    OpenMount = 17,
+    GetKernelStat = 18,
+    GetMountFileCount = 19,
+    GetMountFileInfo = 20,
+    OpenMountFile = 21,
+    ReadFile = 22,
+    GetObjectInfo = 23,
+}
+
+impl SyscallOp {
+    pub fn from_u32(v: u32) -> Option<Self> {
+        Some(match v {
+            0 => Self::GetAbiVersion,
+            1 => Self::Alloc,
+            2 => Self::CloseHandle,
+            3 => Self::CreateThread,
+            4 => Self::CreateEvent,
+            5 => Self::SetEvent,
+            6 => Self::ResetEvent,
+            7 => Self::CreateSemaphore,
+            8 => Self::ReleaseSemaphore,
+            9 => Self::WaitEventPoll,
+            10 => Self::WaitSemaphorePoll,
+            11 => Self::ExitThread,
+            12 => Self::GetBootInfo,
+            13 => Self::GetMountCount,
+            14 => Self::GetMountField,
+            15 => Self::GetMountHandle,
+            16 => Self::GetObjectKind,
+            17 => Self::OpenMount,
+            18 => Self::GetKernelStat,
+            19 => Self::GetMountFileCount,
+            20 => Self::GetMountFileInfo,
+            21 => Self::OpenMountFile,
+            22 => Self::ReadFile,
+            23 => Self::GetObjectInfo,
+            _ => return None,
+        })
+    }
+}
+
+fn to_syscall(op: SyscallOp) -> Syscall {
+    match op {
+        SyscallOp::GetAbiVersion => Syscall::GetAbiVersion,
+        SyscallOp::Alloc => Syscall::Alloc,
+        SyscallOp::CloseHandle => Syscall::CloseHandle,
+        SyscallOp::CreateThread => Syscall::CreateThread,
+        SyscallOp::CreateEvent => Syscall::CreateEvent,
+        SyscallOp::SetEvent => Syscall::SetEvent,
+        SyscallOp::ResetEvent => Syscall::ResetEvent,
+        SyscallOp::CreateSemaphore => Syscall::CreateSemaphore,
+        SyscallOp::ReleaseSemaphore => Syscall::ReleaseSemaphore,
+        SyscallOp::WaitEventPoll => Syscall::WaitEventPoll,
+        SyscallOp::WaitSemaphorePoll => Syscall::WaitSemaphorePoll,
+        SyscallOp::ExitThread => Syscall::ExitThread,
+        SyscallOp::GetBootInfo => Syscall::GetBootInfo,
+        SyscallOp::GetMountCount => Syscall::GetMountCount,
+        SyscallOp::GetMountField => Syscall::GetMountField,
+        SyscallOp::GetMountHandle => Syscall::GetMountHandle,
+        SyscallOp::GetObjectKind => Syscall::GetObjectKind,
+        SyscallOp::OpenMount => Syscall::OpenMount,
+        SyscallOp::GetKernelStat => Syscall::GetKernelStat,
+        SyscallOp::GetMountFileCount => Syscall::GetMountFileCount,
+        SyscallOp::GetMountFileInfo => Syscall::GetMountFileInfo,
+        SyscallOp::OpenMountFile => Syscall::OpenMountFile,
+        SyscallOp::ReadFile => Syscall::ReadFile,
+        SyscallOp::GetObjectInfo => Syscall::GetObjectInfo,
+    }
+}
+
+/// POC-IO-Device: verbindet symbolische Syscalls mit einem KernelState.
+/// Protokoll (32-bit IO):
+/// - write ARG0/ARG1/ARG2 auf 0xE1..0xE3
+/// - write OP auf 0xE0 löst Dispatch aus
+/// - read STATUS auf 0xE4 (0=ok, 1=error)
+/// - read OP auf 0xE0 liefert letztes Ergebnis (low u32)
+#[derive(Debug)]
+pub struct SyscallDevice {
+    pub kernel: KernelState,
+    pub arg0: u32,
+    pub arg1: u32,
+    pub arg2: u32,
+    pub last_result: u32,
+    pub last_status: u32,
+    pub last_error: Option<Error>,
+}
+
+impl SyscallDevice {
+    pub fn new(kernel: KernelState) -> Self {
+        Self {
+            kernel,
+            arg0: 0,
+            arg1: 0,
+            arg2: 0,
+            last_result: 0,
+            last_status: 0,
+            last_error: None,
+        }
+    }
+
+    fn dispatch(&mut self, op_raw: u32) -> Result<SyscallResult> {
+        let op = SyscallOp::from_u32(op_raw).ok_or(Error::Unsupported("unbekannter Syscall-Op"))?;
+        let args = [self.arg0 as u64, self.arg1 as u64, self.arg2 as u64];
+        self.kernel.dispatch(to_syscall(op), &args)
+    }
+}
+
+impl IoDevice for SyscallDevice {
+    fn name(&self) -> &'static str {
+        "syscall-port"
+    }
+
+    fn io_write(&mut self, port: u16, _size: u8, value: u32) -> Result<BusResult> {
+        match port {
+            SYSCALL_PORT_ARG0 => {
+                self.arg0 = value;
+                Ok(BusResult::Handled(0))
+            }
+            SYSCALL_PORT_ARG1 => {
+                self.arg1 = value;
+                Ok(BusResult::Handled(0))
+            }
+            SYSCALL_PORT_ARG2 => {
+                self.arg2 = value;
+                Ok(BusResult::Handled(0))
+            }
+            SYSCALL_PORT_OP => match self.dispatch(value) {
+                Ok(r) => {
+                    self.last_result = r.value as u32;
+                    self.last_status = 0;
+                    self.last_error = None;
+                    Ok(BusResult::Handled(0))
+                }
+                Err(e) => {
+                    self.last_result = 0xffff_ffff;
+                    self.last_status = match &e {
+                        bruh_core::Error::InvalidHandle => 2,
+                        bruh_core::Error::WrongObjectType => 3,
+                        bruh_core::Error::OutOfBounds { .. } => 4,
+                        bruh_core::Error::Unsupported(_) => 5,
+                        bruh_core::Error::KeyRequired(_) => 6,
+                        _ => 1,
+                    };
+                    self.last_error = Some(e);
+                    Ok(BusResult::Handled(0))
+                }
+            },
+            SYSCALL_PORT_STATUS => Ok(BusResult::Unhandled),
+            _ => Ok(BusResult::Unhandled),
+        }
+    }
+
+    fn io_read(&mut self, port: u16, _size: u8) -> Result<BusResult> {
+        match port {
+            SYSCALL_PORT_ARG0 => Ok(BusResult::Handled(self.arg0 as u64)),
+            SYSCALL_PORT_ARG1 => Ok(BusResult::Handled(self.arg1 as u64)),
+            SYSCALL_PORT_ARG2 => Ok(BusResult::Handled(self.arg2 as u64)),
+            SYSCALL_PORT_OP => Ok(BusResult::Handled(self.last_result as u64)),
+            SYSCALL_PORT_STATUS => Ok(BusResult::Handled(self.last_status as u64)),
+            _ => Ok(BusResult::Unhandled),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bruh_core::GuestVirt;
+
+    #[test]
+    fn syscall_device_alloc_und_event() {
+        let kernel = KernelState::new(GuestVirt(0x1000_0000), 0x1000).unwrap();
+        let mut dev = SyscallDevice::new(kernel);
+        // alloc(size=0x20, align=0x10)
+        dev.io_write(SYSCALL_PORT_ARG0, 4, 0x20).unwrap();
+        dev.io_write(SYSCALL_PORT_ARG1, 4, 0x10).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::Alloc as u32)
+            .unwrap();
+        assert_eq!(dev.last_status, 0);
+        assert_eq!(dev.last_result, 0x1000_0000);
+
+        // create_event(auto_reset=0)
+        dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CreateEvent as u32)
+            .unwrap();
+        let handle = dev.last_result;
+        assert_ne!(handle, 0);
+
+        // set_event(handle)
+        dev.io_write(SYSCALL_PORT_ARG0, 4, handle).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::SetEvent as u32)
+            .unwrap();
+        assert_eq!(dev.last_status, 0);
+    }
+
+    #[test]
+    fn syscall_device_kernel_stat_and_object_info() {
+        let mut kernel = KernelState::new(GuestVirt(0x1000_0000), 0x1000).unwrap();
+        let h = kernel.objects.insert(crate::KernelObject::VfsMount(crate::VfsMountObject {
+            kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false
+        }));
+        kernel.mounts.push(crate::syscall::MountInfo { kind:"host-dir".into(), source:".".into(), target:"/host".into(), read_only:true, requires_key:false });
+        kernel.mount_handles.push(h);
+        kernel.mount_files.push(Vec::new());
+        let mut dev = SyscallDevice::new(kernel);
+
+        dev.io_write(SYSCALL_PORT_ARG0, 4, 1).unwrap(); // mount_count
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetKernelStat as u32).unwrap();
+        assert_eq!(dev.last_status, 0);
+        assert_eq!(dev.last_result, 1);
+
+        dev.io_write(SYSCALL_PORT_ARG0, 4, h.0).unwrap();
+        dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap(); // kind
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetObjectInfo as u32).unwrap();
+        assert_eq!(dev.last_status, 0);
+        assert_eq!(dev.last_result, 5); // VfsMount
+    }
+}

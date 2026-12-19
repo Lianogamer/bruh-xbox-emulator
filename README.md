@@ -58,4 +58,4 @@ docs/research.md      Verifizierte Findings & offene Fragen
 
 ## Lizenz
 
-Apache-2.0 vorgesehen; finale `LICENSE`-Datei steht noch aus.
+Apache-2.0. Siehe [`LICENSE`](LICENSE) und [`THIRD_PARTY.md`](THIRD_PARTY.md).

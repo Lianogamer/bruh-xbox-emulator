@@ -10,4 +10,5 @@ description = "CPU backend abstraction for Bruh (WHPX/KVM/Hypervisor.framework)"
 bruh-core.workspace = true
 
 [dev-dependencies]
+bruh-hv = { path = "../bruh-hv" }
 bruh-gpu = { path = "../bruh-gpu" }
