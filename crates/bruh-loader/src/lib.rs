@@ -371,16 +371,13 @@ pub struct XvcIndex {
     pub recognized_fields: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ImageIndex {
     Xex2(XexIndex),
     Xvc(XvcIndex),
     Elf { summary: ImageSummary },
+    #[default]
     Unknown,
-}
-
-impl Default for ImageIndex {
-    fn default() -> Self { Self::Unknown }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,7 +459,7 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
 
     let so = security_offset as usize;
     let sec = XexSecurityInfo {
-        header_size: read_u32_be(bytes, so + 0x00),
+        header_size: read_u32_be(bytes, so),
         image_size: read_u32_be(bytes, so + 0x04),
         rsa_signature_size: read_u32_be(bytes, so + 0x08),
         image_info_size: read_u32_be(bytes, so + 0x104),
@@ -620,7 +617,7 @@ pub fn parse_xex2_header(bytes: &[u8]) -> Result<ImageSummary> {
     }
     if let Some(sec_off) = read_u32_be(bytes, 0x10) {
         let so = sec_off as usize;
-        if let Some(hs) = read_u32_be(bytes, so + 0x00) {
+        if let Some(hs) = read_u32_be(bytes, so) {
             s.header_size = Some(hs);
         }
         if let Some(isz) = read_u32_be(bytes, so + 0x04) {

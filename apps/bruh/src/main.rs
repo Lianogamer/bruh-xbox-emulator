@@ -1,5 +1,8 @@
 use std::env;
 use std::path::Path;
+#[cfg(windows)] use std::cell::RefCell;
+#[cfg(windows)] use std::rc::Rc;
+#[cfg(windows)] use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
 
 use bruh_compat::load_tsv;
 use bruh_core::ConsoleProfile;
@@ -143,9 +146,6 @@ fn run_trace() {
 
 #[cfg(windows)]
 fn run_machine_smoke() {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
     use bruh_cpu::{
         Backend,
         machine::Machine,
@@ -229,12 +229,12 @@ fn run_guest(name: &str) {
 
     // BootInfo v2 (POC) + Default-Mount-Tabelle (vereinheitlichter Run-Pfad).
     let mounts = default_run_mounts();
-    let (devs, mut bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
+    let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
     let debug = devs.debug;
     let debugcon = devs.debugcon;
     let present = devs.present;
     let gpu_mmio = devs.gpu_mmio;
-    let syscall = devs.syscall;
+    let _syscall = devs.syscall;
 
     let mut machine = Machine::new(cpu, bus);
     // Vereinheitlichter Run-Pfad: Step-Loop + Mid-Run GPU-Doorbell-Service.
@@ -322,11 +322,8 @@ fn run_guest(_name: &str) {
 
 #[cfg(windows)]
 fn run_gdb(guest: &str, addr: &str) {
-    use std::cell::RefCell;
     use std::net::TcpListener;
-    use std::rc::Rc;
 
-    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
     use bruh_cpu::{
         Backend, gdbstub,
         machine::Machine,
@@ -349,11 +346,11 @@ fn run_gdb(guest: &str, addr: &str) {
 
     // BootInfo v2 (POC) + Default-Mount-Tabelle (vereinheitlichter Run-Pfad).
     let mounts = default_run_mounts();
-    let (devs, mut bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
+    let (devs, bus) = setup_flat32_guest(&mut cpu, &mounts, 0, 0x7000);
     let debug = devs.debug;
     let debugcon = devs.debugcon;
     let present = devs.present;
-    let gpu_mmio = devs.gpu_mmio;
+    let _gpu_mmio = devs.gpu_mmio;
     let syscall = devs.syscall;
     let mut machine = Machine::new(cpu, bus);
     setup_default_scanout(&present);
@@ -411,9 +408,6 @@ fn build_flat32_devices(
     image_size: u64,
     entry: u64,
 ) -> (Flat32Devices, bruh_core::bus::Bus) {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
     let debug = Rc::new(RefCell::new(DebugPort::default()));
     let debugcon = Rc::new(RefCell::new(DebugCon::default()));
     let present = Rc::new(RefCell::new(PresentMmio::default()));
@@ -473,11 +467,11 @@ fn setup_default_scanout(present: &std::rc::Rc<std::cell::RefCell<bruh_core::bus
 fn collect_mount_files(kind: &str, source: &str) -> Vec<bruh_hv::syscall::MountFileInfo> {
     let mut out = Vec::new();
     if kind == "host-file" {
-        if let Ok(meta) = std::fs::metadata(source) {
-            if meta.is_file() {
-                let name = std::path::Path::new(source).file_name().and_then(|s| s.to_str()).unwrap_or(source).to_string();
-                out.push(bruh_hv::syscall::MountFileInfo { name, host_path: source.to_string(), size: meta.len() });
-            }
+        if let Ok(meta) = std::fs::metadata(source)
+            && meta.is_file()
+        {
+            let name = std::path::Path::new(source).file_name().and_then(|s| s.to_str()).unwrap_or(source).to_string();
+            out.push(bruh_hv::syscall::MountFileInfo { name, host_path: source.to_string(), size: meta.len() });
         }
         return out;
     }
@@ -541,7 +535,7 @@ fn run_flat32_loop(
                 | bruh_cpu::ExitReason::BudgetExhausted
                 | bruh_cpu::ExitReason::Unknown(_)
         );
-        events.push(bruh_cpu::trace::TraceEvent { step, reason: reason.clone(), snapshot: None });
+        events.push(bruh_cpu::trace::TraceEvent { step, reason, snapshot: None });
         service_gpu_pending(machine, gpu_mmio, present, gpu, &mut gpu_frames, &mut gpu_events);
         if done { break; }
     }
@@ -600,7 +594,7 @@ fn write_mount_table(cpu: &mut bruh_cpu::whpx::WhpxBackend, mounts: &[(&str,&str
         let base=i*(mount_entry_size as usize);
         let k=kind.as_bytes(); let sb=src.as_bytes(); let tb=tgt.as_bytes();
         let klen=k.len().min(20); let slen=sb.len().min(20); let tlen=tb.len().min(16);
-        mt[base+0..base+2].copy_from_slice(&(klen as u16).to_le_bytes());
+        mt[base..base+2].copy_from_slice(&(klen as u16).to_le_bytes());
         mt[base+2..base+4].copy_from_slice(&(slen as u16).to_le_bytes());
         mt[base+4..base+6].copy_from_slice(&(tlen as u16).to_le_bytes());
         mt[base+6..base+8].copy_from_slice(&flags.to_le_bytes());
@@ -632,7 +626,11 @@ fn service_gpu_pending(
         let read_err = match sub {
             bruh_core::bus::GpuPocSubmission::Linear { gpa, len_dwords } => {
                 match machine.cpu().read_guest(gpa, (len_dwords as usize) * 4) {
-                    Ok(bytes_buf) => { for c in bytes_buf.chunks_exact(4) { dwords.push(u32::from_le_bytes([c[0],c[1],c[2],c[3]])); } None }
+                    Ok(bytes_buf) => {
+                        let (chunks, _rem) = bytes_buf.as_chunks::<4>();
+                        for c in chunks { dwords.push(u32::from_le_bytes(*c)); }
+                        None
+                    }
                     Err(err) => Some(format!("read_guest failed: {err}")),
                 }
             }
@@ -698,7 +696,6 @@ fn service_gpu_pending(
                     mmio.completed_fence = gpu.completed_fence;
                     mmio.last_error = 0;
                     mmio.busy = false;
-                    let ring_after = ring_advance.map(|(sz, new_rp)| (sz, new_rp));
                     if let Some((_sz, new_rp)) = ring_advance { mmio.ring_read_ptr = new_rp; }
                     let mmio_snap = (mmio.executed_cmds, mmio.completed_fence, mmio.ring_read_ptr, mmio.ring_write_ptr);
                     drop(mmio);
@@ -746,9 +743,6 @@ fn service_gpu_pending(
 
 #[cfg(windows)]
 fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
     use bruh_cpu::{Backend, machine::Machine, whpx::{WhpxBackend, WhpxGuestMode}};
 
     let bytes = match std::fs::read(path) {
@@ -771,14 +765,13 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
     };
     cpu.set_auto_handle(false);
 
-    let entry: u64;
-    if ext == "bin" {
+    let entry: u64 = if ext == "bin" {
         if bytes.is_empty() || bytes.len() > 0x1000 {
             eprintln!("Raw-Binary zu groß/leer für POC-Lader (max 4096 Bytes).");
             return;
         }
         if let Err(err) = cpu.write_guest(0x7000, &bytes) { eprintln!("Laden fehlgeschlagen: {err}"); return; }
-        entry = 0x7000;
+        0x7000
     } else {
         let plan = match bruh_loader::parse_elf_load_plan(&bytes) {
             Ok(p) => p,
@@ -789,7 +782,7 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
         if plan.segments.is_empty() { eprintln!("ELF ohne PT_LOAD-Segmente"); return; }
         for seg in &plan.segments {
             let start = seg.vaddr;
-            let end = start.checked_add(seg.mem_size).unwrap_or(u64::MAX);
+            let end = start.saturating_add(seg.mem_size);
             if end > 0x1_0000 { eprintln!("Segment außerhalb POC-RAM: vaddr=0x{start:x} memsz=0x{:x}", seg.mem_size); return; }
             if seg.file_size > seg.mem_size { eprintln!("Segment filesz>memsz"); return; }
             let fstart = seg.file_offset as usize;
@@ -802,8 +795,8 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
             }
             println!("Loaded PT_LOAD vaddr=0x{start:x} filesz=0x{:x} memsz=0x{:x}", seg.file_size, seg.mem_size);
         }
-        entry = e;
-    }
+        e
+    };
 
     let source_name = Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or("<image>");
     let boot_plan = bruh_loader::build_boot_plan(pkg.format, &bytes, source_name);
@@ -812,10 +805,10 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
     for b in &boot_plan.blockers { println!("Blocker: {b}"); }
 
     let mount_specs: Vec<(&str,&str,&str,u16)> = mount_plan.mounts.iter().map(|m| (m.kind.as_str(), m.source.as_str(), m.target.as_str(), (m.read_only as u16) | ((m.requires_key as u16) << 1))).collect();
-    let (devs, mut bus) = setup_flat32_guest(&mut cpu, &mount_specs, bytes.len() as u64, entry);
+    let (devs, bus) = setup_flat32_guest(&mut cpu, &mount_specs, bytes.len() as u64, entry);
     println!("BootInfo: magic=BRUHBOOT v2 entry=0x{entry:x} image_size={} load_base=0x7000", bytes.len());
     println!("BootInfo.mount_table: gpa=0x6100 count={} entry_size=64", mount_plan.mounts.len());
-    let debug = devs.debug;
+    let _debug = devs.debug;
     let debugcon = devs.debugcon;
     let present = devs.present;
     let gpu_mmio = devs.gpu_mmio;
@@ -958,7 +951,7 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
             image_size: bytes.len(),
             halted,
             exit_code_json: &exit_code,
-            gpu_presents: gpu.present_count as u64,
+            gpu_presents: gpu.present_count,
             gpu_completed_fence,
             gpu_doorbells,
             gpu_last_error,
@@ -1256,7 +1249,7 @@ fn main() {
                 if Some(a.as_str()) == audit_out { return None; }
                 Some(a.as_str())
             }).collect();
-            match positional.get(0).copied() {
+            match positional.first().copied() {
             Some(path) => {
                 if let Some(audit_path) = audit_out {
                     let vault = bruh_loader::KeyVault::from_env();

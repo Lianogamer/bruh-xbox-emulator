@@ -92,10 +92,10 @@ fn reg_block<B: Backend>(backend: &B) -> String {
     }
     // Vollständigeres Mapping über Backend-Reg-Read (WHPX/andere Backends).
     for regno in 0..24u64 {
-        if let Some(whv) = gdb_regno_to_whv(regno) {
-            if let Ok(v) = backend.read_reg_u64(whv) {
-                regs[regno as usize] = v;
-            }
+        if let Some(whv) = gdb_regno_to_whv(regno)
+            && let Ok(v) = backend.read_reg_u64(whv)
+        {
+            regs[regno as usize] = v;
         }
     }
     let mut out = String::with_capacity(24 * 16);
@@ -212,10 +212,10 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
             if regno == 16 {
                 return GdbAction::Reply(le_u64_hex(rip));
             }
-            if let Some(whv) = gdb_regno_to_whv(regno) {
-                if let Ok(v) = backend.read_reg_u64(whv) {
-                    return GdbAction::Reply(le_u64_hex(v));
-                }
+            if let Some(whv) = gdb_regno_to_whv(regno)
+                && let Ok(v) = backend.read_reg_u64(whv)
+            {
+                return GdbAction::Reply(le_u64_hex(v));
             }
             // Unbekanntes Register: 0 zurückgeben (besser als Protokollfehler).
             return GdbAction::Reply(le_u64_hex(0));

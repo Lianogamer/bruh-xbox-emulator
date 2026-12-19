@@ -130,7 +130,7 @@ impl KernelState {
         match call {
             Syscall::GetAbiVersion => Ok(SyscallResult::ok(KERNEL_ABI_VERSION)),
             Syscall::Alloc => {
-                let size = *args.get(0).ok_or(Error::Unsupported("Alloc: size fehlt"))?;
+                let size = *args.first().ok_or(Error::Unsupported("Alloc: size fehlt"))?;
                 let align = *args.get(1).unwrap_or(&0x10);
                 let ptr = self.heap.alloc(size, align)?;
                 Ok(SyscallResult::ok(ptr.0))
@@ -138,7 +138,7 @@ impl KernelState {
             Syscall::CloseHandle => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("CloseHandle: handle fehlt"))?
                         as u32,
                 );
@@ -148,7 +148,7 @@ impl KernelState {
             Syscall::CreateThread => {
                 let entry = GuestVirt(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("CreateThread: entry fehlt"))?,
                 );
                 let stack = GuestVirt(
@@ -168,7 +168,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(h.0 as u64))
             }
             Syscall::CreateEvent => {
-                let auto_reset = *args.get(0).unwrap_or(&0) != 0;
+                let auto_reset = *args.first().unwrap_or(&0) != 0;
                 let h = self.objects.insert(KernelObject::Event(EventObject {
                     name: "event".into(),
                     signaled: false,
@@ -179,7 +179,7 @@ impl KernelState {
             Syscall::SetEvent => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("SetEvent: handle fehlt"))?
                         as u32,
                 );
@@ -190,7 +190,7 @@ impl KernelState {
             Syscall::ResetEvent => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("ResetEvent: handle fehlt"))?
                         as u32,
                 );
@@ -199,7 +199,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(0))
             }
             Syscall::CreateSemaphore => {
-                let initial = *args.get(0).unwrap_or(&0) as u32;
+                let initial = *args.first().unwrap_or(&0) as u32;
                 let max = (*args.get(1).unwrap_or(&(initial as u64).max(1))) as u32;
                 if max == 0 || initial > max {
                     return Err(Error::Unsupported("Semaphore-Parameter ungueltig"));
@@ -216,7 +216,7 @@ impl KernelState {
             Syscall::ReleaseSemaphore => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("ReleaseSemaphore: handle fehlt"))?
                         as u32,
                 );
@@ -239,7 +239,7 @@ impl KernelState {
             Syscall::WaitEventPoll => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("WaitEventPoll: handle fehlt"))?
                         as u32,
                 );
@@ -256,7 +256,7 @@ impl KernelState {
             Syscall::WaitSemaphorePoll => {
                 let h = Handle(
                     *args
-                        .get(0)
+                        .first()
                         .ok_or(Error::Unsupported("WaitSemaphorePoll: handle fehlt"))?
                         as u32,
                 );
@@ -269,12 +269,12 @@ impl KernelState {
                 }
             }
             Syscall::ExitThread => {
-                let code = *args.get(0).unwrap_or(&0) as u32;
+                let code = *args.first().unwrap_or(&0) as u32;
                 self.last_exit_code = Some(code);
                 Ok(SyscallResult::ok(0))
             }
             Syscall::GetBootInfo => {
-                let field = *args.get(0).unwrap_or(&0);
+                let field = *args.first().unwrap_or(&0);
                 let v = match field {
                     0 => self.boot_info.entry,
                     1 => self.boot_info.image_base,
@@ -289,7 +289,7 @@ impl KernelState {
             }
             Syscall::GetMountCount => Ok(SyscallResult::ok(self.mounts.len() as u64)),
             Syscall::GetMountField => {
-                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let field = *args.get(1).unwrap_or(&u64::MAX);
                 let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
                 let v = match field {
@@ -303,12 +303,12 @@ impl KernelState {
                 Ok(SyscallResult::ok(v))
             }
             Syscall::GetMountHandle => {
-                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let Some(h) = self.mount_handles.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
                 Ok(SyscallResult::ok(h.0 as u64))
             }
             Syscall::GetObjectKind => {
-                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let raw = *args.first().unwrap_or(&0) as u32;
                 let h = crate::object::Handle(raw);
                 let obj = self.objects.get(h)?;
                 let tag = match obj.kind() {
@@ -322,7 +322,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(tag))
             }
             Syscall::OpenMount => {
-                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
                 if m.requires_key {
                     return Err(Error::KeyRequired("mount blocked: key required"));
@@ -331,7 +331,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(h.0 as u64))
             }
             Syscall::GetKernelStat => {
-                let field = *args.get(0).unwrap_or(&u64::MAX);
+                let field = *args.first().unwrap_or(&u64::MAX);
                 let blocked_mounts = self.mounts.iter().filter(|m| m.requires_key).count() as u64;
                 let readable_file_count = self.mount_files.iter().map(|v| v.len() as u64).sum::<u64>();
                 let v = match field {
@@ -348,14 +348,14 @@ impl KernelState {
                 Ok(SyscallResult::ok(v))
             }
             Syscall::GetMountFileCount => {
-                let idx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let Some(m) = self.mounts.get(idx) else { return Err(Error::Unsupported("mount index out of bounds")); };
                 if m.requires_key { return Err(Error::KeyRequired("mount blocked: key required")); }
                 let count = self.mount_files.get(idx).map(|v| v.len()).unwrap_or(0);
                 Ok(SyscallResult::ok(count as u64))
             }
             Syscall::GetMountFileInfo => {
-                let midx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let midx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let fidx = *args.get(1).unwrap_or(&u64::MAX) as usize;
                 let field = *args.get(2).unwrap_or(&u64::MAX);
                 let Some(m) = self.mounts.get(midx) else { return Err(Error::Unsupported("mount index out of bounds")); };
@@ -370,7 +370,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(v))
             }
             Syscall::OpenMountFile => {
-                let midx = *args.get(0).unwrap_or(&u64::MAX) as usize;
+                let midx = *args.first().unwrap_or(&u64::MAX) as usize;
                 let fidx = *args.get(1).unwrap_or(&u64::MAX) as usize;
                 let Some(m) = self.mounts.get(midx).cloned() else { return Err(Error::Unsupported("mount index out of bounds")); };
                 if m.requires_key { return Err(Error::KeyRequired("mount blocked: key required")); }
@@ -403,7 +403,7 @@ impl KernelState {
                 Ok(SyscallResult::ok(h.0 as u64))
             }
             Syscall::ReadFile => {
-                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let raw = *args.first().unwrap_or(&0) as u32;
                 let offset = *args.get(1).unwrap_or(&0);
                 let len = (*args.get(2).unwrap_or(&0)).min(4) as usize;
                 let h = Handle(raw);
@@ -416,13 +416,13 @@ impl KernelState {
                 f.seek(SeekFrom::Start(offset)).map_err(|_| Error::OutOfBounds { addr: offset, len: len as u64 })?;
                 let n = f.read(&mut buf[..len]).map_err(|_| Error::Io("file read failed"))?;
                 let mut v = 0u64;
-                for i in 0..n { v |= (buf[i] as u64) << (8 * i); }
+                for (i, b) in buf[..n].iter().enumerate() { v |= (*b as u64) << (8 * i); }
                 // return n in bits 32..39, data in low 32 bits
                 v |= ((n as u64) & 0xff) << 32;
                 Ok(SyscallResult::ok(v))
             }
             Syscall::GetObjectInfo => {
-                let raw = *args.get(0).unwrap_or(&0) as u32;
+                let raw = *args.first().unwrap_or(&0) as u32;
                 let field = *args.get(1).unwrap_or(&0);
                 let h = Handle(raw);
                 let obj = self.objects.get(h)?;
@@ -441,7 +441,7 @@ impl KernelState {
                     KernelObject::Semaphore(s) => match field { 1 => s.count as u64, 2 => s.max as u64, _ => u64::MAX },
                     KernelObject::AddressSpace(_) => u64::MAX,
                     KernelObject::VfsMount(m) => match field { 1 => if m.read_only{1}else{0}, 2 => if m.requires_key{1}else{0}, 3 => if m.requires_key{1}else{0}, 4 => m.kind.len() as u64, 5 => m.source.len() as u64, 6 => m.target.len() as u64, _ => u64::MAX },
-                    KernelObject::VfsFile(f) => match field { 1 => (f.size & 0xffff_ffff) as u64, 2 => (f.size >> 32) as u64, 3 => f.guest_name.len() as u64, 4 => f.mount_index as u64, 5 => if f.read_only{1}else{0}, _ => u64::MAX },
+                    KernelObject::VfsFile(f) => match field { 1 => f.size & 0xffff_ffff, 2 => f.size >> 32, 3 => f.guest_name.len() as u64, 4 => f.mount_index as u64, 5 => if f.read_only{1}else{0}, _ => u64::MAX },
                 };
                 Ok(SyscallResult::ok(v))
             }

@@ -254,7 +254,7 @@ impl PresentMmio {
 }
 
 pub const GPU_POC_MMIO_BASE: u64 = 0x0002_0000;
-pub const GPU_REG_CMD_GPA_LO: u64 = GPU_POC_MMIO_BASE + 0x00;
+pub const GPU_REG_CMD_GPA_LO: u64 = GPU_POC_MMIO_BASE;
 pub const GPU_REG_CMD_GPA_HI: u64 = GPU_POC_MMIO_BASE + 0x04;
 pub const GPU_REG_CMD_LEN_DWORDS: u64 = GPU_POC_MMIO_BASE + 0x08;
 pub const GPU_REG_DOORBELL: u64 = GPU_POC_MMIO_BASE + 0x0c;
@@ -341,7 +341,7 @@ impl MmioDevice for GpuPocMmio {
         if size != 4 { return Ok(BusResult::Unhandled); }
         match addr.0 {
             GPU_REG_CMD_GPA_LO => { self.cmd_gpa = (self.cmd_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
-            GPU_REG_CMD_GPA_HI => { self.cmd_gpa = (self.cmd_gpa & 0xffff_ffff) | ((value as u64) << 32); Ok(BusResult::Handled(0)) }
+            GPU_REG_CMD_GPA_HI => { self.cmd_gpa = (self.cmd_gpa & 0xffff_ffff) | (value << 32); Ok(BusResult::Handled(0)) }
             GPU_REG_CMD_LEN_DWORDS => { self.cmd_len_dwords = value as u32; Ok(BusResult::Handled(0)) }
             GPU_REG_DOORBELL => {
                 if value != 0 {
@@ -360,7 +360,7 @@ impl MmioDevice for GpuPocMmio {
                 Ok(BusResult::Handled(0))
             }
             GPU_REG_RING_GPA_LO => { self.ring_gpa = (self.ring_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
-            GPU_REG_RING_GPA_HI => { self.ring_gpa = (self.ring_gpa & 0xffff_ffff) | ((value as u64) << 32); Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_GPA_HI => { self.ring_gpa = (self.ring_gpa & 0xffff_ffff) | (value << 32); Ok(BusResult::Handled(0)) }
             GPU_REG_RING_SIZE_DWORDS => { self.ring_size_dwords = value as u32; Ok(BusResult::Handled(0)) }
             GPU_REG_RING_READ_PTR => { self.ring_read_ptr = value as u32; Ok(BusResult::Handled(0)) }
             GPU_REG_RING_WRITE_PTR => { self.ring_write_ptr = value as u32; Ok(BusResult::Handled(0)) }
