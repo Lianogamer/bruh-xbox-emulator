@@ -48,6 +48,7 @@ pub enum SyscallOp {
     GetMountFileName = 33,
     SuspendThread = 34,
     ResumeThread = 35,
+    CallImportStub = 36,
 }
 
 impl SyscallOp {
@@ -89,6 +90,7 @@ impl SyscallOp {
             33 => Self::GetMountFileName,
             34 => Self::SuspendThread,
             35 => Self::ResumeThread,
+            36 => Self::CallImportStub,
             _ => return None,
         })
     }
@@ -132,6 +134,7 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::GetMountFileName => Syscall::GetMountFileName,
         SyscallOp::SuspendThread => Syscall::SuspendThread,
         SyscallOp::ResumeThread => Syscall::ResumeThread,
+        SyscallOp::CallImportStub => Syscall::CallImportStub,
     }
 }
 

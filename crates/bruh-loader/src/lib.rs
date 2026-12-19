@@ -513,6 +513,9 @@ pub struct BootPlan {
     pub mount_plan: MountPlan,
     pub blockers: Vec<String>,
     pub notes: Vec<String>,
+    pub pe_reloc_rva: u32,
+    pub pe_reloc_size: u32,
+    pub pe_format: Option<u16>,
 }
 
 impl BootPlan {
@@ -1285,6 +1288,34 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             .push(format!("xex-index-warnings={}", idx.warnings.len()));
                     }
                     plan.notes.extend(idx.notes.clone());
+                    // POC: plain-PE Reloc-Report (nur wenn unverschluesseltes PE im Container liegt)
+                    let pe_off = idx.header.as_ref().map(|h| h.pe_data_offset as usize);
+                    if let Some(pe_off) = pe_off
+                        && bytes.get(pe_off..pe_off + 4) == Some(b"PE\0\0")
+                        && let Ok(pe) = parse_pe_image_plan(bytes, pe_off)
+                    {
+                        plan.pe_reloc_rva = pe.reloc_rva;
+                        plan.pe_reloc_size = pe.reloc_size;
+                        plan.pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
+                            Some(b) => u16::from_le_bytes([b[0], b[1]]),
+                            None => 0,
+                        });
+                        plan.notes.push(format!(
+                            "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
+                            plan.pe_reloc_rva,
+                            plan.pe_reloc_size,
+                            plan.pe_format.unwrap_or(0)
+                        ));
+                    }
+                    let stubs = plan.import_stub_resolutions();
+                    let stub_known = stubs.iter().filter(|s| s.status == "stub").count();
+                    let stub_unknown = stubs.iter().filter(|s| s.status != "stub").count();
+                    if !stubs.is_empty() {
+                        plan.notes.push(format!(
+                            "import-stubs: known={} unknown={} (no-link)",
+                            stub_known, stub_unknown
+                        ));
+                    }
                     plan.notes.push("Boot-Plan ohne Entschlüsselung: Imports/Segmente nur teilweise aus Header ableitbar".into());
                 }
                 Err(e) => {

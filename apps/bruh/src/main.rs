@@ -1974,6 +1974,22 @@ fn main() {
                                 for b in &insp.boot_plan.blockers {
                                     println!("Blocker: {b}");
                                 }
+                                if insp.boot_plan.pe_reloc_size > 0
+                                    || insp.boot_plan.pe_reloc_rva > 0
+                                {
+                                    println!(
+                                        "BootPlan.pe_reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
+                                        insp.boot_plan.pe_reloc_rva,
+                                        insp.boot_plan.pe_reloc_size,
+                                        insp.boot_plan.pe_format.unwrap_or(0)
+                                    );
+                                }
+                                for imp in insp.boot_plan.import_stub_resolutions() {
+                                    println!(
+                                        "ImportStub: name={} status={} note={}",
+                                        imp.name, imp.status, imp.note
+                                    );
+                                }
                                 for n in &insp.boot_plan.notes {
                                     println!("BootPlan.note: {n}");
                                 }

@@ -184,6 +184,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] XEX2+Mount+FileRead+XAM in einem Gast-Demo-Flow:** `Flat32Xex2ComboDemo` (XAM+MountFileRead+Mm).
 5. **[x] Golden für PE-mapped XEX2 + VFS + XAM:** `golden_xex2_plain_pe_vfs_xam_combo_end_to_end` (PE-gemapptes XEX2 + VFS-Read + XAM/Mm auf WHPX).
 
+**Nächster 5er-Block (Kernel/Loader/Observability POC, in Arbeit):**
+1. **[x] Import-Stub-Dispatch im Kernel:** `CallImportStub` (Op 36) loggt (index,thread) und liefert stub/unknown-Fehler deterministisch; Test.
+2. **[x] Import/Reloc-Report in Inspect/BootPlan:** BootPlan traegt PE-Reloc-Felder + Notes (`pe-reloc`, `import-stubs known/unknown`); `inspect` druckt Reloc/ImportStub-Report.
+3. **[ ] Thread-Wait/Timeout-Metadaten-POC:** Wait/Timeout-Status als Metadaten (kein echtes Timing/Preemption).
+4. **[ ] Read-only-VFS-Blockade-Golden:** Schreibversuch/ungueltiger Pfad wird deterministisch abgelehnt (POC).
+5. **[ ] Kombinierter Golden:** PE-mapped XEX2 + Reloc + VFS + Thread/Sched + XAM (+ Trace).
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.

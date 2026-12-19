@@ -22,7 +22,7 @@ pub use object::{
     AddressSpaceObject, EventObject, Handle, KernelObject, ObjectKind, ObjectTable,
     SemaphoreObject, ThreadObject, VfsMountObject,
 };
-pub use syscall::{BootInfo, KernelState, MountInfo, Syscall, SyscallResult};
+pub use syscall::{BootInfo, ImportStubEntry, KernelState, MountInfo, Syscall, SyscallResult};
 
 /// Symbolische Hypercalls, die das Game-OS später benötigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -83,6 +83,8 @@ pub enum Syscall {
     SuspendThread,
     /// (handle) -> 0 (resume thread metadata, enqueued wenn nicht current)
     ResumeThread,
+    /// (import_index) -> stub result (0) wenn bekannt/registriert, sonst Unsupported
+    CallImportStub,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -127,6 +129,12 @@ pub struct MountFileInfo {
     pub size: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportStubEntry {
+    pub name: String,
+    pub status: String,
+}
+
 /// Minimaler Kernelzustand für Objekt-/Syscall-Skelett.
 #[derive(Debug)]
 pub struct KernelState {
@@ -141,6 +149,8 @@ pub struct KernelState {
     pub current_thread: Option<Handle>,
     pub ready_queue: VecDeque<Handle>,
     pub memory: crate::memory::GuestMemoryManager,
+    pub import_stubs: Vec<ImportStubEntry>,
+    pub import_stub_calls: Vec<(u32, u32)>, // (import_index, thread_handle)
 }
 
 impl KernelState {
@@ -157,6 +167,8 @@ impl KernelState {
             current_thread: None,
             ready_queue: VecDeque::new(),
             memory: crate::memory::GuestMemoryManager::new(0x1000)?,
+            import_stubs: Vec::new(),
+            import_stub_calls: Vec::new(),
         })
     }
 
@@ -763,6 +775,22 @@ impl KernelState {
                     self.ready_queue.push_back(h);
                 }
                 Ok(SyscallResult::ok(0))
+            }
+            Syscall::CallImportStub => {
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
+                let Some(stub) = self.import_stubs.get(idx).cloned() else {
+                    return Err(Error::OutOfBounds {
+                        addr: idx as u64,
+                        len: self.import_stubs.len() as u64,
+                    });
+                };
+                let tid = self.current_thread.map(|h| h.0).unwrap_or(0);
+                self.import_stub_calls.push((idx as u32, tid));
+                if stub.status == "stub" {
+                    Ok(SyscallResult::ok(0))
+                } else {
+                    Err(Error::Unsupported("unknown import stub"))
+                }
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1539,4 +1567,30 @@ fn suspend_resume_thread_metadata() {
     let th1 = k.objects.get(h1).unwrap().as_thread().unwrap();
     assert!(!th1.suspended);
     assert!(k.ready_queue.contains(&h1));
+}
+
+#[test]
+fn call_import_stub_logs_and_dispatches() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value;
+    k.dispatch(Syscall::SetCurrentThread, &[t]).unwrap();
+    k.import_stubs.push(ImportStubEntry {
+        name: "xboxkrnl.exe".into(),
+        status: "stub".into(),
+    });
+    k.import_stubs.push(ImportStubEntry {
+        name: "custom.dll".into(),
+        status: "unknown".into(),
+    });
+
+    let ok = k.dispatch(Syscall::CallImportStub, &[0]).unwrap().value;
+    assert_eq!(ok, 0);
+    let err = k.dispatch(Syscall::CallImportStub, &[1]).unwrap_err();
+    assert_eq!(err, Error::Unsupported("unknown import stub"));
+    assert_eq!(k.import_stub_calls.len(), 2);
+    assert_eq!(k.import_stub_calls[0], (0, t as u32));
+    assert_eq!(k.import_stub_calls[1], (1, t as u32));
 }
