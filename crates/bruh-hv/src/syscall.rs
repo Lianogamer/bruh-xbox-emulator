@@ -282,13 +282,12 @@ impl KernelState {
             Syscall::ExitThread => {
                 let code = *args.first().unwrap_or(&0) as u32;
                 self.last_exit_code = Some(code);
-                if let Some(h) = self.current_thread {
-                    if let Ok(obj) = self.objects.get_mut(h) {
-                        if let Ok(t) = obj.as_thread_mut() {
-                            t.exited = Some(code);
-                            t.running = false;
-                        }
-                    }
+                if let Some(h) = self.current_thread
+                    && let Ok(obj) = self.objects.get_mut(h)
+                    && let Ok(t) = obj.as_thread_mut()
+                {
+                    t.exited = Some(code);
+                    t.running = false;
                 }
                 Ok(SyscallResult::ok(0))
             }
@@ -303,14 +302,12 @@ impl KernelState {
                 if t.exited.is_some() {
                     return Err(Error::Unsupported("thread already exited"));
                 }
-                if let Some(old) = self.current_thread {
-                    if old != h {
-                        if let Ok(obj) = self.objects.get_mut(old) {
-                            if let Ok(old_t) = obj.as_thread_mut() {
-                                old_t.running = false;
-                            }
-                        }
-                    }
+                if let Some(old) = self.current_thread
+                    && old != h
+                    && let Ok(obj) = self.objects.get_mut(old)
+                    && let Ok(old_t) = obj.as_thread_mut()
+                {
+                    old_t.running = false;
                 }
                 let t = self.objects.get_mut(h)?.as_thread_mut()?;
                 t.running = true;

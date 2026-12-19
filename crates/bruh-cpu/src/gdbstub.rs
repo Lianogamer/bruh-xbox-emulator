@@ -214,6 +214,15 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
     if payload == "qAttached" {
         return GdbAction::Reply("1".to_string());
     }
+    if payload == "qC" {
+        return GdbAction::Reply("QC0".to_string());
+    }
+    if payload == "qfThreadInfo" {
+        return GdbAction::Reply("m0".to_string());
+    }
+    if payload == "qsThreadInfo" {
+        return GdbAction::Reply("l".to_string());
+    }
     if payload == "vCont?" {
         return GdbAction::Reply("vCont;c;s".to_string());
     }
@@ -714,5 +723,19 @@ mod extra_gdb_tests {
         assert!(matches!(action, GdbAction::Step));
         let action = handle_query(&mut b, "vCont;c");
         assert!(matches!(action, GdbAction::Continue));
+    }
+
+    #[test]
+    fn threadinfo_und_qc() {
+        let mut b = crate::NullBackend::new(0);
+        assert!(matches!(handle_query(&mut b, "qC"), GdbAction::Reply(s) if s == "QC0"));
+        assert!(matches!(
+            handle_query(&mut b, "qfThreadInfo"),
+            GdbAction::Reply(s) if s == "m0"
+        ));
+        assert!(matches!(
+            handle_query(&mut b, "qsThreadInfo"),
+            GdbAction::Reply(s) if s == "l"
+        ));
     }
 }

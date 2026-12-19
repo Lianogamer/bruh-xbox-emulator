@@ -226,7 +226,8 @@ Golden-Frame-Vergleich im CI.
    - Teilfortschritt: Syscall-Statuscodes dokumentiert + `golden_syscall_error_paths` (WHPX).
 3. **[~] Minimaler Thread-/Wait-Fortschritt:** kooperatives POC-Modell (Runnable/Blocked/Exit-Zustand, Yield/Wait-Semantik) fuer "Threads nutzen" ueber Objektmetadaten hinaus.
    - Teilfortschritt: `SetCurrentThread/GetCurrentThread/Yield` (Syscall 24-26), Thread `running`-Flag, `ExitThread` markiert aktuellen Thread exited; Test vorhanden.
-4. **[ ] Debug/Trace/Decoder fuer Demo:** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
+4. **[~] Debug/Trace/Decoder fuer Demo:** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
+   - Teilfortschritt: GDB `qC/qfThreadInfo/qsThreadInfo` Antworten + Tests; Ctrl-C-Interrupt im Continue-Loop noch offen.
 5. **[ ] Phase-2 Exit-Pack:** stabiler CLI/Demo-Flow (`run homebrew-kernel-demo`/Smoke), Doku/Plan aktualisiert, Exit-Nachweis als reproduzierbarer Test/Trace.
 ### Danach
 7. **Loader-Realitätspfad:** XVD/XVC/XEX-Header lesen (nur nutzerbereitgestellte Dateien), keine Keys im Repo.
