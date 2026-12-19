@@ -449,6 +449,15 @@ pub struct ImportStubResolution {
     pub note: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportThunkStub {
+    pub import_index: u32,
+    pub name: String,
+    pub status: &'static str,
+    /// Synthetische Stub-Adresse im Gast-Adressraum (nur Metadaten/Log, kein Patch).
+    pub stub_addr: u64,
+}
+
 pub fn resolve_import_stubs(imports: &[String]) -> Vec<ImportStubResolution> {
     imports
         .iter()
@@ -470,6 +479,24 @@ pub fn resolve_import_stubs(imports: &[String]) -> Vec<ImportStubResolution> {
                 status,
                 note,
             }
+        })
+        .collect()
+}
+
+/// Baut eine deterministische Import-Thunk-Stub-Tabelle (nur Metadaten, kein Code-Patch).
+pub fn build_import_thunk_stub_table(
+    imports: &[String],
+    stub_base: u64,
+    stub_stride: u64,
+) -> Vec<ImportThunkStub> {
+    resolve_import_stubs(imports)
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| ImportThunkStub {
+            import_index: i as u32,
+            name: r.name,
+            status: r.status,
+            stub_addr: stub_base.saturating_add((i as u64).saturating_mul(stub_stride)),
         })
         .collect()
 }
@@ -2131,5 +2158,22 @@ mod tests {
         assert_eq!(count, 1);
         let v = u32::from_le_bytes(patched[0x1000..0x1004].try_into().unwrap());
         assert_eq!(v, 0x0050_1000);
+    }
+
+    #[test]
+    fn build_import_thunk_stub_table_is_deterministic() {
+        let imports = vec![
+            "xboxkrnl.exe".to_string(),
+            "xam.xex".to_string(),
+            "foo.dll".to_string(),
+        ];
+        let t = build_import_thunk_stub_table(&imports, 0xFFFF_0000, 0x10);
+        assert_eq!(t.len(), 3);
+        assert_eq!(t[0].import_index, 0);
+        assert_eq!(t[0].status, "stub");
+        assert_eq!(t[0].stub_addr, 0xFFFF_0000);
+        assert_eq!(t[1].stub_addr, 0xFFFF_0010);
+        assert_eq!(t[2].status, "unknown");
+        assert_eq!(t[2].stub_addr, 0xFFFF_0020);
     }
 }
