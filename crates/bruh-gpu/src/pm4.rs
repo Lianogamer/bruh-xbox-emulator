@@ -55,22 +55,33 @@ pub struct PacketView<'a> {
 }
 
 /// Iteriert rohe dword-Streams als Type3-Pakete (Format-Layer).
-pub fn iter_type3_packets<'a>(dwords: &'a [u32]) -> impl Iterator<Item = Result<PacketView<'a>>> + 'a {
+pub fn iter_type3_packets<'a>(
+    dwords: &'a [u32],
+) -> impl Iterator<Item = Result<PacketView<'a>>> + 'a {
     let mut i = 0usize;
     std::iter::from_fn(move || {
-        if i >= dwords.len() { return None; }
+        if i >= dwords.len() {
+            return None;
+        }
         let header = dwords[i];
         let Some(packet) = parse_type3_header(header) else {
             return Some(Err(Error::Parse("ungültiger PM4-Header")));
         };
         let count = packet.count as usize;
         let start = i + 1;
-        let end = match start.checked_add(count) { Some(v) => v, None => return Some(Err(Error::Parse("overflow"))) };
+        let end = match start.checked_add(count) {
+            Some(v) => v,
+            None => return Some(Err(Error::Parse("overflow"))),
+        };
         let Some(payload) = dwords.get(start..end) else {
             return Some(Err(Error::Parse("PM4 payload truncated")));
         };
         i = end;
-        Some(Ok(PacketView { header, packet, payload }))
+        Some(Ok(PacketView {
+            header,
+            packet,
+            payload,
+        }))
     })
 }
 

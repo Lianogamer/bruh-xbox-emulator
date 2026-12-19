@@ -3,7 +3,7 @@
 > Codename: **Bruh**. Ziel: systemnahe Emulation der Xbox-One-Familie inkl. Hypervisor, Kernel,
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
-> **Fortschritt:** Phase 0 steht. **Phase 1 ist abgeschlossen (POC, Windows/WHPX).**
+> **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
 > Phase 2 ist gestartet (Machine/Bus-Dispatch, Debugcall-ABI, GDB-Stub, erste GPU/Present-Grundlagen).
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
@@ -67,7 +67,7 @@ Debug-/Fallback-Backend erhalten.
 
 ## 3. Phasen & Exit-Kriterien
 
-### Phase 0 — Research & Fundament (2–4 Wochen)
+### Phase 0 — Research & Fundament (2–4 Wochen) ✅ abgeschlossen
 - Öffentliche Quellen sammeln: Hypervisor/Durango-Doku, XDK-API-Signaturen, PM4-Format,
   DXBC/DXIL-Extensions, Controller-Protokoll, ESRAM-/Flash-Management.
 - Zielgeräte festlegen: **zuerst Xbox One (Durango)**, Series X|S später (siehe Phase 6).
@@ -76,7 +76,7 @@ Debug-/Fallback-Backend erhalten.
 
 **Exit:** Research-Doc + entschiedene Host-Backends + CI läuft grün.
 
-**Status:** Repo/Workspace/Docs/Compat-Schema stehen. CI/License/THIRD_PARTY vorhanden (Audit/Quellenpflege laufend).
+**Status:** ✅ abgeschlossen. Repo/Workspace/Docs/Compat-Schema, CI (.github/workflows/ci.yml), LICENSE (Apache-2.0), THIRD_PARTY.md, CONTRIBUTING.md, Research-Doc und Host-Backend-Entscheidung vorhanden. fmt/test/clippy lokal grün.
 
 ### Phase 1 — CPU & Boot (1–3 Monate) ✅ abgeschlossen (POC)
 

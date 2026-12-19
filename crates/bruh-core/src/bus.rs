@@ -293,13 +293,23 @@ pub struct GpuPocMmio {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuPocSubmission {
-    Linear { gpa: u64, len_dwords: u32 },
-    Ring { gpa: u64, size_dwords: u32, read_ptr: u32, write_ptr: u32 },
+    Linear {
+        gpa: u64,
+        len_dwords: u32,
+    },
+    Ring {
+        gpa: u64,
+        size_dwords: u32,
+        read_ptr: u32,
+        write_ptr: u32,
+    },
 }
 
 impl GpuPocMmio {
     pub fn take_pending(&mut self) -> Option<GpuPocSubmission> {
-        if !self.pending { return None; }
+        if !self.pending {
+            return None;
+        }
         self.pending = false;
         if self.ring_size_dwords != 0 {
             Some(GpuPocSubmission::Ring {
@@ -309,15 +319,22 @@ impl GpuPocMmio {
                 write_ptr: self.ring_write_ptr,
             })
         } else {
-            Some(GpuPocSubmission::Linear { gpa: self.cmd_gpa, len_dwords: self.cmd_len_dwords })
+            Some(GpuPocSubmission::Linear {
+                gpa: self.cmd_gpa,
+                len_dwords: self.cmd_len_dwords,
+            })
         }
     }
 }
 
 impl MmioDevice for GpuPocMmio {
-    fn name(&self) -> &'static str { "gpu-poc-mmio" }
+    fn name(&self) -> &'static str {
+        "gpu-poc-mmio"
+    }
     fn mmio_read(&mut self, addr: GuestPhys, size: u8) -> Result<BusResult> {
-        if size != 4 { return Ok(BusResult::Unhandled); }
+        if size != 4 {
+            return Ok(BusResult::Unhandled);
+        }
         let v = match addr.0 {
             GPU_REG_CMD_GPA_LO => self.cmd_gpa as u32,
             GPU_REG_CMD_GPA_HI => (self.cmd_gpa >> 32) as u32,
@@ -338,11 +355,22 @@ impl MmioDevice for GpuPocMmio {
         Ok(BusResult::Handled(v as u64))
     }
     fn mmio_write(&mut self, addr: GuestPhys, size: u8, value: u64) -> Result<BusResult> {
-        if size != 4 { return Ok(BusResult::Unhandled); }
+        if size != 4 {
+            return Ok(BusResult::Unhandled);
+        }
         match addr.0 {
-            GPU_REG_CMD_GPA_LO => { self.cmd_gpa = (self.cmd_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
-            GPU_REG_CMD_GPA_HI => { self.cmd_gpa = (self.cmd_gpa & 0xffff_ffff) | (value << 32); Ok(BusResult::Handled(0)) }
-            GPU_REG_CMD_LEN_DWORDS => { self.cmd_len_dwords = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_CMD_GPA_LO => {
+                self.cmd_gpa = (self.cmd_gpa & !0xffff_ffff) | (value as u32 as u64);
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_CMD_GPA_HI => {
+                self.cmd_gpa = (self.cmd_gpa & 0xffff_ffff) | (value << 32);
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_CMD_LEN_DWORDS => {
+                self.cmd_len_dwords = value as u32;
+                Ok(BusResult::Handled(0))
+            }
             GPU_REG_DOORBELL => {
                 if value != 0 {
                     self.doorbell_count = self.doorbell_count.wrapping_add(1);
@@ -359,12 +387,30 @@ impl MmioDevice for GpuPocMmio {
                 }
                 Ok(BusResult::Handled(0))
             }
-            GPU_REG_RING_GPA_LO => { self.ring_gpa = (self.ring_gpa & !0xffff_ffff) | (value as u32 as u64); Ok(BusResult::Handled(0)) }
-            GPU_REG_RING_GPA_HI => { self.ring_gpa = (self.ring_gpa & 0xffff_ffff) | (value << 32); Ok(BusResult::Handled(0)) }
-            GPU_REG_RING_SIZE_DWORDS => { self.ring_size_dwords = value as u32; Ok(BusResult::Handled(0)) }
-            GPU_REG_RING_READ_PTR => { self.ring_read_ptr = value as u32; Ok(BusResult::Handled(0)) }
-            GPU_REG_RING_WRITE_PTR => { self.ring_write_ptr = value as u32; Ok(BusResult::Handled(0)) }
-            GPU_REG_FENCE_VALUE => { self.fence_value = value as u32; Ok(BusResult::Handled(0)) }
+            GPU_REG_RING_GPA_LO => {
+                self.ring_gpa = (self.ring_gpa & !0xffff_ffff) | (value as u32 as u64);
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_RING_GPA_HI => {
+                self.ring_gpa = (self.ring_gpa & 0xffff_ffff) | (value << 32);
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_RING_SIZE_DWORDS => {
+                self.ring_size_dwords = value as u32;
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_RING_READ_PTR => {
+                self.ring_read_ptr = value as u32;
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_RING_WRITE_PTR => {
+                self.ring_write_ptr = value as u32;
+                Ok(BusResult::Handled(0))
+            }
+            GPU_REG_FENCE_VALUE => {
+                self.fence_value = value as u32;
+                Ok(BusResult::Handled(0))
+            }
             // COMPLETED_FENCE ist read-only
             _ => Ok(BusResult::Unhandled),
         }
@@ -643,15 +689,25 @@ mod tests {
     fn gpu_poc_ring_fence_and_overrun() {
         let mut dev = GpuPocMmio::default();
         // configure ring (power-of-two)
-        dev.mmio_write(GuestPhys(GPU_REG_RING_GPA_LO), 4, 0x1000).unwrap();
-        dev.mmio_write(GuestPhys(GPU_REG_RING_SIZE_DWORDS), 4, 8).unwrap();
-        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0).unwrap();
-        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 4).unwrap();
-        dev.mmio_write(GuestPhys(GPU_REG_FENCE_VALUE), 4, 0x55).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_GPA_LO), 4, 0x1000)
+            .unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_SIZE_DWORDS), 4, 8)
+            .unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0)
+            .unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 4)
+            .unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_FENCE_VALUE), 4, 0x55)
+            .unwrap();
         dev.mmio_write(GuestPhys(GPU_REG_DOORBELL), 4, 2).unwrap();
         let sub = dev.take_pending().unwrap();
         match sub {
-            GpuPocSubmission::Ring { gpa, size_dwords, read_ptr, write_ptr } => {
+            GpuPocSubmission::Ring {
+                gpa,
+                size_dwords,
+                read_ptr,
+                write_ptr,
+            } => {
                 assert_eq!(gpa, 0x1000);
                 assert_eq!(size_dwords, 8);
                 assert_eq!(read_ptr, 0);
@@ -660,10 +716,15 @@ mod tests {
             _ => panic!("expected ring"),
         }
         // fence readback
-        assert_eq!(dev.mmio_read(GuestPhys(GPU_REG_FENCE_VALUE), 4).unwrap(), BusResult::Handled(0x55));
+        assert_eq!(
+            dev.mmio_read(GuestPhys(GPU_REG_FENCE_VALUE), 4).unwrap(),
+            BusResult::Handled(0x55)
+        );
         // overrun: available > size
-        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0).unwrap();
-        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 16).unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_READ_PTR), 4, 0)
+            .unwrap();
+        dev.mmio_write(GuestPhys(GPU_REG_RING_WRITE_PTR), 4, 16)
+            .unwrap();
         dev.mmio_write(GuestPhys(GPU_REG_DOORBELL), 4, 2).unwrap();
         assert!(dev.take_pending().is_none());
         assert_eq!(dev.last_error, 3);

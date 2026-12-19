@@ -227,22 +227,36 @@ mod tests {
     #[test]
     fn syscall_device_kernel_stat_and_object_info() {
         let mut kernel = KernelState::new(GuestVirt(0x1000_0000), 0x1000).unwrap();
-        let h = kernel.objects.insert(crate::KernelObject::VfsMount(crate::VfsMountObject {
-            kind: "host-dir".into(), source: ".".into(), target: "/host".into(), read_only: true, requires_key: false
-        }));
-        kernel.mounts.push(crate::syscall::MountInfo { kind:"host-dir".into(), source:".".into(), target:"/host".into(), read_only:true, requires_key:false });
+        let h = kernel
+            .objects
+            .insert(crate::KernelObject::VfsMount(crate::VfsMountObject {
+                kind: "host-dir".into(),
+                source: ".".into(),
+                target: "/host".into(),
+                read_only: true,
+                requires_key: false,
+            }));
+        kernel.mounts.push(crate::syscall::MountInfo {
+            kind: "host-dir".into(),
+            source: ".".into(),
+            target: "/host".into(),
+            read_only: true,
+            requires_key: false,
+        });
         kernel.mount_handles.push(h);
         kernel.mount_files.push(Vec::new());
         let mut dev = SyscallDevice::new(kernel);
 
         dev.io_write(SYSCALL_PORT_ARG0, 4, 1).unwrap(); // mount_count
-        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetKernelStat as u32).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetKernelStat as u32)
+            .unwrap();
         assert_eq!(dev.last_status, 0);
         assert_eq!(dev.last_result, 1);
 
         dev.io_write(SYSCALL_PORT_ARG0, 4, h.0).unwrap();
         dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap(); // kind
-        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetObjectInfo as u32).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetObjectInfo as u32)
+            .unwrap();
         assert_eq!(dev.last_status, 0);
         assert_eq!(dev.last_result, 5); // VfsMount
     }

@@ -91,7 +91,10 @@ impl KeyPurpose {
         }
     }
     pub fn as_str(self) -> &'static str {
-        match self { Self::XexDecrypt => "xex-decrypt", Self::XvcDecrypt => "xvc-decrypt" }
+        match self {
+            Self::XexDecrypt => "xex-decrypt",
+            Self::XvcDecrypt => "xvc-decrypt",
+        }
     }
 }
 
@@ -118,8 +121,16 @@ impl KeyVault {
         let xex = std::env::var_os("BRUH_XEX_KEY").map(PathBuf::from);
         let xvc = std::env::var_os("BRUH_XVC_KEY").map(PathBuf::from);
         Self {
-            source_xex: if xex.is_some() { "env:BRUH_XEX_KEY" } else { "none" },
-            source_xvc: if xvc.is_some() { "env:BRUH_XVC_KEY" } else { "none" },
+            source_xex: if xex.is_some() {
+                "env:BRUH_XEX_KEY"
+            } else {
+                "none"
+            },
+            source_xvc: if xvc.is_some() {
+                "env:BRUH_XVC_KEY"
+            } else {
+                "none"
+            },
             xex_key_path: xex,
             xvc_key_path: xvc,
         }
@@ -127,8 +138,16 @@ impl KeyVault {
 
     pub fn with_paths(xex_key_path: Option<PathBuf>, xvc_key_path: Option<PathBuf>) -> Self {
         Self {
-            source_xex: if xex_key_path.is_some() { "explicit" } else { "none" },
-            source_xvc: if xvc_key_path.is_some() { "explicit" } else { "none" },
+            source_xex: if xex_key_path.is_some() {
+                "explicit"
+            } else {
+                "none"
+            },
+            source_xvc: if xvc_key_path.is_some() {
+                "explicit"
+            } else {
+                "none"
+            },
             xex_key_path,
             xvc_key_path,
         }
@@ -177,7 +196,10 @@ impl KeyVault {
     }
 
     pub fn audit_all(&self) -> Vec<KeyAuditEvent> {
-        vec![self.status(KeyPurpose::XexDecrypt), self.status(KeyPurpose::XvcDecrypt)]
+        vec![
+            self.status(KeyPurpose::XexDecrypt),
+            self.status(KeyPurpose::XvcDecrypt),
+        ]
     }
 }
 
@@ -203,7 +225,10 @@ fn redact_path(path: &Path) -> String {
 
 pub fn append_audit_log(path: &Path, events: &[KeyAuditEvent]) -> Result<()> {
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
         .map_err(|_| Error::Io("Audit-Log nicht schreibbar"))?;
     for e in events {
         let line = format!(
@@ -212,10 +237,13 @@ pub fn append_audit_log(path: &Path, events: &[KeyAuditEvent]) -> Result<()> {
             e.source,
             e.status,
             e.path_redacted.replace('\\', "/").replace('"', "'"),
-            e.file_size.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+            e.file_size
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "null".into()),
             e.note.replace('"', "'")
         );
-        f.write_all(line.as_bytes()).map_err(|_| Error::Io("Audit-Log nicht schreibbar"))?;
+        f.write_all(line.as_bytes())
+            .map_err(|_| Error::Io("Audit-Log nicht schreibbar"))?;
     }
     Ok(())
 }
@@ -375,7 +403,9 @@ pub struct XvcIndex {
 pub enum ImageIndex {
     Xex2(XexIndex),
     Xvc(XvcIndex),
-    Elf { summary: ImageSummary },
+    Elf {
+        summary: ImageSummary,
+    },
     #[default]
     Unknown,
 }
@@ -450,12 +480,18 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
         return Err(Error::Parse("kein XEX-Magic"));
     }
     let mut idx = XexIndex::default();
-    let magic = <[u8;4]>::try_from(&bytes[0..4]).unwrap();
+    let magic = <[u8; 4]>::try_from(&bytes[0..4]).unwrap();
     let module_flags = read_u32_be(bytes, 0x04).unwrap_or(0);
     let pe_data_offset = read_u32_be(bytes, 0x08).unwrap_or(0);
     let security_offset = read_u32_be(bytes, 0x10).unwrap_or(0);
     let optional_header_count = read_u32_be(bytes, 0x14).unwrap_or(0);
-    idx.header = Some(Xex2Header { magic, module_flags, pe_data_offset, security_offset, optional_header_count });
+    idx.header = Some(Xex2Header {
+        magic,
+        module_flags,
+        pe_data_offset,
+        security_offset,
+        optional_header_count,
+    });
 
     let so = security_offset as usize;
     let sec = XexSecurityInfo {
@@ -465,13 +501,21 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
         image_info_size: read_u32_be(bytes, so + 0x104),
     };
     if sec.header_size.is_none() || sec.image_size.is_none() {
-        idx.notes.push("SecurityInfo unvollständig (mehr Headerbytes nötig)".into());
+        idx.notes
+            .push("SecurityInfo unvollständig (mehr Headerbytes nötig)".into());
     }
     idx.security = Some(sec);
 
     let mut dir_off = 0x18usize;
     for _ in 0..optional_header_count {
-        let key_raw = match read_u32_be(bytes, dir_off) { Some(v) => v, None => { idx.notes.push("Optional-Header-Verzeichnis abgeschnitten".into()); break; } };
+        let key_raw = match read_u32_be(bytes, dir_off) {
+            Some(v) => v,
+            None => {
+                idx.notes
+                    .push("Optional-Header-Verzeichnis abgeschnitten".into());
+                break;
+            }
+        };
         let value_u32 = read_u32_be(bytes, dir_off + 4).unwrap_or(0);
         let id = key_raw >> 8;
         let kind = key_raw & 0xFF;
@@ -489,28 +533,52 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
                 annotation.push_str(&format!(", ptr_or_value=0x{value_u32:x}"));
             }
         }
-        idx.optional_headers.push(XexOptionalHeaderEntry { key_raw, id, value_u32, value_u64, annotation });
+        idx.optional_headers.push(XexOptionalHeaderEntry {
+            key_raw,
+            id,
+            value_u32,
+            value_u64,
+            annotation,
+        });
         dir_off += 8;
     }
-    idx.notes.push("Best-effort XEX-Index: nur Strukturfelder, keine Entschlüsselung/keine Keys".into());
+    idx.notes
+        .push("Best-effort XEX-Index: nur Strukturfelder, keine Entschlüsselung/keine Keys".into());
     Ok(idx)
 }
 
 pub fn parse_xvc_index(bytes: &[u8]) -> Result<XvcIndex> {
-    let magic = bytes.get(0..4).and_then(|s| <[u8;4]>::try_from(s).ok());
-    let mut idx = XvcIndex { magic, notes: vec![], recognized_fields: vec![] };
+    let magic = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok());
+    let mut idx = XvcIndex {
+        magic,
+        notes: vec![],
+        recognized_fields: vec![],
+    };
     match magic {
         Some(m) if &m == b"XVCP" || &m == b"XVC2" => {
-            idx.recognized_fields.push(format!("magic={}", String::from_utf8_lossy(&m)));
-            idx.notes.push("XVC-Container erkannt (vorläufig). Struktur nicht vollständig verifiziert.".into());
+            idx.recognized_fields
+                .push(format!("magic={}", String::from_utf8_lossy(&m)));
+            idx.notes.push(
+                "XVC-Container erkannt (vorläufig). Struktur nicht vollständig verifiziert.".into(),
+            );
             // conservative: record a couple of header dwords as raw fields if present
-            if let Some(v) = read_u32_be(bytes, 0x04) { idx.recognized_fields.push(format!("hdr_u32@0x04=0x{v:08x}")); }
-            if let Some(v) = read_u32_be(bytes, 0x08) { idx.recognized_fields.push(format!("hdr_u32@0x08=0x{v:08x}")); }
-            if let Some(v) = read_u32_be(bytes, 0x0c) { idx.recognized_fields.push(format!("hdr_u32@0x0c=0x{v:08x}")); }
+            if let Some(v) = read_u32_be(bytes, 0x04) {
+                idx.recognized_fields
+                    .push(format!("hdr_u32@0x04=0x{v:08x}"));
+            }
+            if let Some(v) = read_u32_be(bytes, 0x08) {
+                idx.recognized_fields
+                    .push(format!("hdr_u32@0x08=0x{v:08x}"));
+            }
+            if let Some(v) = read_u32_be(bytes, 0x0c) {
+                idx.recognized_fields
+                    .push(format!("hdr_u32@0x0c=0x{v:08x}"));
+            }
         }
         _ => return Err(Error::Parse("kein XVC-Magic")),
     }
-    idx.notes.push("Keine Entschlüsselung/keine Keys; nur read-only Container-Metadaten".into());
+    idx.notes
+        .push("Keine Entschlüsselung/keine Keys; nur read-only Container-Metadaten".into());
     Ok(idx)
 }
 
@@ -543,7 +611,12 @@ pub fn build_mount_plan(format: PackageFormat, source_name: &str) -> MountPlan {
 pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -> BootPlan {
     match format {
         PackageFormat::RawHomebrew => {
-            let mut plan = BootPlan { format: Some(format), requires_key: false, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            let mut plan = BootPlan {
+                format: Some(format),
+                requires_key: false,
+                mount_plan: build_mount_plan(format, source_name),
+                ..Default::default()
+            };
             match parse_elf_load_plan(bytes) {
                 Ok(lp) => {
                     plan.entry = lp.entry;
@@ -556,39 +629,73 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                     plan.notes.push(format!("ELF load plan unavailable: {e}"));
                 }
             }
-            if plan.entry.is_none() { plan.blockers.push("missing-entry".into()); }
-            if plan.segments.is_empty() { plan.blockers.push("missing-load-segments".into()); }
+            if plan.entry.is_none() {
+                plan.blockers.push("missing-entry".into());
+            }
+            if plan.segments.is_empty() {
+                plan.blockers.push("missing-load-segments".into());
+            }
             plan
         }
         PackageFormat::Xex => {
-            let mut plan = BootPlan { format: Some(format), requires_key: true, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            let mut plan = BootPlan {
+                format: Some(format),
+                requires_key: true,
+                mount_plan: build_mount_plan(format, source_name),
+                ..Default::default()
+            };
             match parse_xex2_index(bytes) {
                 Ok(idx) => {
-                    if let Some(sec) = &idx.security { plan.image_size = sec.image_size.map(|v| v as u64); }
+                    if let Some(sec) = &idx.security {
+                        plan.image_size = sec.image_size.map(|v| v as u64);
+                    }
                     for oh in &idx.optional_headers {
-                        if oh.id == 0x0101 { plan.entry = Some(oh.value_u32 as u64); }
-                        if oh.id == 0x0102 { plan.image_base = Some(oh.value_u32 as u64); }
-                        if oh.id == 0x0103 { plan.imports.push(format!("import_libraries@0x{:x}", oh.value_u32)); }
+                        if oh.id == 0x0101 {
+                            plan.entry = Some(oh.value_u32 as u64);
+                        }
+                        if oh.id == 0x0102 {
+                            plan.image_base = Some(oh.value_u32 as u64);
+                        }
+                        if oh.id == 0x0103 {
+                            plan.imports
+                                .push(format!("import_libraries@0x{:x}", oh.value_u32));
+                        }
                     }
                     plan.notes = idx.notes.clone();
                     plan.notes.push("Boot-Plan ohne Entschlüsselung: Imports/Segmente nur teilweise aus Header ableitbar".into());
                 }
-                Err(e) => { plan.blockers.push("xex-index-parse-failed".into()); plan.notes.push(format!("XEX index parse failed: {e}")); }
+                Err(e) => {
+                    plan.blockers.push("xex-index-parse-failed".into());
+                    plan.notes.push(format!("XEX index parse failed: {e}"));
+                }
             }
             plan.blockers.push("key-required".into());
             plan.blockers.push("encrypted-image-unavailable".into());
-            if plan.entry.is_none() { plan.blockers.push("entry-unknown".into()); }
+            if plan.entry.is_none() {
+                plan.blockers.push("entry-unknown".into());
+            }
             plan
         }
         PackageFormat::Xvc => {
-            let mut plan = BootPlan { format: Some(format), requires_key: true, mount_plan: build_mount_plan(format, source_name), ..Default::default() };
+            let mut plan = BootPlan {
+                format: Some(format),
+                requires_key: true,
+                mount_plan: build_mount_plan(format, source_name),
+                ..Default::default()
+            };
             match parse_xvc_index(bytes) {
-                Ok(idx) => { plan.notes = idx.notes; }
-                Err(e) => { plan.blockers.push("xvc-index-parse-failed".into()); plan.notes.push(format!("XVC index parse failed: {e}")); }
+                Ok(idx) => {
+                    plan.notes = idx.notes;
+                }
+                Err(e) => {
+                    plan.blockers.push("xvc-index-parse-failed".into());
+                    plan.notes.push(format!("XVC index parse failed: {e}"));
+                }
             }
             plan.blockers.push("key-required".into());
             plan.blockers.push("container-not-verified".into());
-            plan.notes.push("XVC Boot-Plan vorläufig (Container-Metadaten only)".into());
+            plan.notes
+                .push("XVC Boot-Plan vorläufig (Container-Metadaten only)".into());
             plan
         }
     }
@@ -651,10 +758,14 @@ pub struct LoadPlan {
 
 /// Minimaler ELF PT_LOAD-Parser (read-only).
 pub fn parse_elf_load_plan(bytes: &[u8]) -> Result<LoadPlan> {
-    if bytes.get(0..4) != Some(b"\x7fELF") { return Err(Error::Parse("kein ELF-Magic")); }
+    if bytes.get(0..4) != Some(b"\x7fELF") {
+        return Err(Error::Parse("kein ELF-Magic"));
+    }
     let class = *bytes.get(4).ok_or(Error::Parse("ELF class fehlt"))?;
     let data = *bytes.get(5).ok_or(Error::Parse("ELF data fehlt"))?;
-    if data != 1 { return Err(Error::Unsupported("nur little-endian ELF unterstützt")); }
+    if data != 1 {
+        return Err(Error::Unsupported("nur little-endian ELF unterstützt"));
+    }
     let mut plan = LoadPlan::default();
     match class {
         2 => {
@@ -663,15 +774,23 @@ pub fn parse_elf_load_plan(bytes: &[u8]) -> Result<LoadPlan> {
             let phentsz = read_u16_le(bytes, 0x36).unwrap_or(0) as usize;
             let phnum = read_u16_le(bytes, 0x38).unwrap_or(0) as usize;
             for i in 0..phnum {
-                let off = phoff + i*phentsz;
+                let off = phoff + i * phentsz;
                 let p_type = read_u32_le(bytes, off).unwrap_or(0);
-                if p_type != 1 { continue; } // PT_LOAD
-                let p_flags = read_u32_le(bytes, off+4).unwrap_or(0);
-                let p_offset = read_u64_le(bytes, off+8).unwrap_or(0);
-                let p_vaddr = read_u64_le(bytes, off+16).unwrap_or(0);
-                let p_filesz = read_u64_le(bytes, off+32).unwrap_or(0);
-                let p_memsz = read_u64_le(bytes, off+40).unwrap_or(0);
-                plan.segments.push(LoadSegment { vaddr: p_vaddr, file_offset: p_offset, file_size: p_filesz, mem_size: p_memsz, flags: p_flags });
+                if p_type != 1 {
+                    continue;
+                } // PT_LOAD
+                let p_flags = read_u32_le(bytes, off + 4).unwrap_or(0);
+                let p_offset = read_u64_le(bytes, off + 8).unwrap_or(0);
+                let p_vaddr = read_u64_le(bytes, off + 16).unwrap_or(0);
+                let p_filesz = read_u64_le(bytes, off + 32).unwrap_or(0);
+                let p_memsz = read_u64_le(bytes, off + 40).unwrap_or(0);
+                plan.segments.push(LoadSegment {
+                    vaddr: p_vaddr,
+                    file_offset: p_offset,
+                    file_size: p_filesz,
+                    mem_size: p_memsz,
+                    flags: p_flags,
+                });
             }
         }
         1 => {
@@ -680,20 +799,30 @@ pub fn parse_elf_load_plan(bytes: &[u8]) -> Result<LoadPlan> {
             let phentsz = read_u16_le(bytes, 0x2A).unwrap_or(0) as usize;
             let phnum = read_u16_le(bytes, 0x2C).unwrap_or(0) as usize;
             for i in 0..phnum {
-                let off = phoff + i*phentsz;
+                let off = phoff + i * phentsz;
                 let p_type = read_u32_le(bytes, off).unwrap_or(0);
-                if p_type != 1 { continue; }
-                let p_flags = read_u32_le(bytes, off+24).unwrap_or(0);
-                let p_offset = read_u32_le(bytes, off+4).unwrap_or(0) as u64;
-                let p_vaddr = read_u32_le(bytes, off+8).unwrap_or(0) as u64;
-                let p_filesz = read_u32_le(bytes, off+16).unwrap_or(0) as u64;
-                let p_memsz = read_u32_le(bytes, off+20).unwrap_or(0) as u64;
-                plan.segments.push(LoadSegment { vaddr: p_vaddr, file_offset: p_offset, file_size: p_filesz, mem_size: p_memsz, flags: p_flags });
+                if p_type != 1 {
+                    continue;
+                }
+                let p_flags = read_u32_le(bytes, off + 24).unwrap_or(0);
+                let p_offset = read_u32_le(bytes, off + 4).unwrap_or(0) as u64;
+                let p_vaddr = read_u32_le(bytes, off + 8).unwrap_or(0) as u64;
+                let p_filesz = read_u32_le(bytes, off + 16).unwrap_or(0) as u64;
+                let p_memsz = read_u32_le(bytes, off + 20).unwrap_or(0) as u64;
+                plan.segments.push(LoadSegment {
+                    vaddr: p_vaddr,
+                    file_offset: p_offset,
+                    file_size: p_filesz,
+                    mem_size: p_memsz,
+                    flags: p_flags,
+                });
             }
         }
         _ => return Err(Error::Unsupported("unbekannte ELF class")),
     }
-    if plan.segments.is_empty() { plan.notes.push("keine PT_LOAD-Segmente gefunden".into()); }
+    if plan.segments.is_empty() {
+        plan.notes.push("keine PT_LOAD-Segmente gefunden".into());
+    }
     Ok(plan)
 }
 
@@ -751,33 +880,60 @@ pub struct Inspection {
 }
 
 fn json_str(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+    format!(
+        "\"{}\"",
+        s.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+    )
 }
-fn json_opt_u64(v: Option<u64>) -> String { v.map(|x| x.to_string()).unwrap_or_else(|| "null".into()) }
+fn json_opt_u64(v: Option<u64>) -> String {
+    v.map(|x| x.to_string()).unwrap_or_else(|| "null".into())
+}
 fn json_arr_str(items: &[String]) -> String {
     let mut out = String::from("[");
-    for (i,it) in items.iter().enumerate() { if i>0 { out.push(','); } out.push_str(&json_str(it)); }
-    out.push(']'); out
+    for (i, it) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&json_str(it));
+    }
+    out.push(']');
+    out
 }
 
 impl Inspection {
     pub fn to_json(&self) -> String {
         let fmt = format!("{:?}", self.package.format);
         let ks = format!("{:?}", self.package.key_source);
-        let magic = self.header.magic.map(|m| format!("\"{:02x}{:02x}{:02x}{:02x}\"", m[0],m[1],m[2],m[3])).unwrap_or_else(|| "null".into());
+        let magic = self
+            .header
+            .magic
+            .map(|m| format!("\"{:02x}{:02x}{:02x}{:02x}\"", m[0], m[1], m[2], m[3]))
+            .unwrap_or_else(|| "null".into());
         let mut mounts = String::from("[");
-        for (i,m) in self.boot_plan.mount_plan.mounts.iter().enumerate() {
-            if i>0 { mounts.push(','); }
-            let blocked_reason = if m.requires_key { "key_required" } else { "none" };
+        for (i, m) in self.boot_plan.mount_plan.mounts.iter().enumerate() {
+            if i > 0 {
+                mounts.push(',');
+            }
+            let blocked_reason = if m.requires_key {
+                "key_required"
+            } else {
+                "none"
+            };
             mounts.push_str(&format!("{{\"kind\":{},\"source\":{},\"target\":{},\"read_only\":{},\"requires_key\":{},\"blocked_reason\":{}}}",
                 json_str(&m.kind), json_str(&m.source), json_str(&m.target), m.read_only, m.requires_key, json_str(blocked_reason)));
         }
         mounts.push(']');
         let mut segs = String::from("[");
-        for (i,seg) in self.boot_plan.segments.iter().enumerate() {
-            if i>0 { segs.push(','); }
-            segs.push_str(&format!("{{\"vaddr\":{},\"file_offset\":{},\"file_size\":{},\"mem_size\":{},\"flags\":{}}}",
-                seg.vaddr, seg.file_offset, seg.file_size, seg.mem_size, seg.flags));
+        for (i, seg) in self.boot_plan.segments.iter().enumerate() {
+            if i > 0 {
+                segs.push(',');
+            }
+            segs.push_str(&format!(
+                "{{\"vaddr\":{},\"file_offset\":{},\"file_size\":{},\"mem_size\":{},\"flags\":{}}}",
+                seg.vaddr, seg.file_offset, seg.file_size, seg.mem_size, seg.flags
+            ));
         }
         segs.push(']');
         let notes = json_arr_str(&self.boot_plan.notes);
@@ -790,9 +946,20 @@ impl Inspection {
         };
         format!(
             "{{\"format\":{},\"key_source\":{},\"key_status\":{},\"size\":{},\"magic\":{},\"entry\":{},\"image_base\":{},\"image_size\":{},\"requires_key\":{},\"blockers\":{},\"segments\":{},\"mounts\":{},\"mount_notes\":{},\"notes\":{}}}",
-            json_str(&fmt), json_str(&ks), json_str(key_status), self.package.size, magic,
-            json_opt_u64(self.boot_plan.entry), json_opt_u64(self.boot_plan.image_base), json_opt_u64(self.boot_plan.image_size),
-            self.boot_plan.requires_key, blockers, segs, mounts, mount_notes, notes
+            json_str(&fmt),
+            json_str(&ks),
+            json_str(key_status),
+            self.package.size,
+            magic,
+            json_opt_u64(self.boot_plan.entry),
+            json_opt_u64(self.boot_plan.image_base),
+            json_opt_u64(self.boot_plan.image_size),
+            self.boot_plan.requires_key,
+            blockers,
+            segs,
+            mounts,
+            mount_notes,
+            notes
         )
     }
 }
@@ -819,19 +986,44 @@ pub fn inspect_full(path: &Path) -> Result<Inspection> {
         }
     }
     let summary = match format {
-        PackageFormat::Xex => parse_xex2_header(&bytes).unwrap_or_else(|e| ImageSummary { warnings: vec![format!("XEX-Parse: {e}")], ..Default::default() }),
-        PackageFormat::RawHomebrew => parse_elf_header(&bytes).unwrap_or_else(|e| ImageSummary { warnings: vec![format!("ELF-Parse: {e}")], ..Default::default() }),
-        PackageFormat::Xvc => ImageSummary { image_type: Some("XVC".into()), warnings: vec!["XVC-Parsing noch nicht verifiziert; nur Magic/Container-Metadaten".into()], ..Default::default() },
+        PackageFormat::Xex => parse_xex2_header(&bytes).unwrap_or_else(|e| ImageSummary {
+            warnings: vec![format!("XEX-Parse: {e}")],
+            ..Default::default()
+        }),
+        PackageFormat::RawHomebrew => parse_elf_header(&bytes).unwrap_or_else(|e| ImageSummary {
+            warnings: vec![format!("ELF-Parse: {e}")],
+            ..Default::default()
+        }),
+        PackageFormat::Xvc => ImageSummary {
+            image_type: Some("XVC".into()),
+            warnings: vec![
+                "XVC-Parsing noch nicht verifiziert; nur Magic/Container-Metadaten".into(),
+            ],
+            ..Default::default()
+        },
     };
     let index = match format {
-        PackageFormat::Xex => parse_xex2_index(&bytes).map(ImageIndex::Xex2).unwrap_or(ImageIndex::Unknown),
-        PackageFormat::Xvc => parse_xvc_index(&bytes).map(ImageIndex::Xvc).unwrap_or(ImageIndex::Unknown),
-        PackageFormat::RawHomebrew => ImageIndex::Elf { summary: summary.clone() },
+        PackageFormat::Xex => parse_xex2_index(&bytes)
+            .map(ImageIndex::Xex2)
+            .unwrap_or(ImageIndex::Unknown),
+        PackageFormat::Xvc => parse_xvc_index(&bytes)
+            .map(ImageIndex::Xvc)
+            .unwrap_or(ImageIndex::Unknown),
+        PackageFormat::RawHomebrew => ImageIndex::Elf {
+            summary: summary.clone(),
+        },
     };
-    let source_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("<image>");
+    let source_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("<image>");
     let boot_plan = build_boot_plan(format, &bytes, source_name);
     Ok(Inspection {
-        package: TitlePackage { format, key_source, size: metadata.len() },
+        package: TitlePackage {
+            format,
+            key_source,
+            size: metadata.len(),
+        },
         header,
         summary,
         index,
@@ -973,7 +1165,11 @@ mod tests {
         buf[0x04..0x08].copy_from_slice(&0x11223344u32.to_be_bytes());
         let idx = parse_xvc_index(&buf).unwrap();
         assert_eq!(idx.magic, Some(*b"XVCP"));
-        assert!(idx.recognized_fields.iter().any(|s| s.contains("hdr_u32@0x04")));
+        assert!(
+            idx.recognized_fields
+                .iter()
+                .any(|s| s.contains("hdr_u32@0x04"))
+        );
     }
 
     #[test]

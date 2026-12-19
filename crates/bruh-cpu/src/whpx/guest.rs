@@ -191,13 +191,13 @@ fn build_framebuffer_payload_with_pitch(draw_pitch: u32, declared_pitch: u32) ->
 fn build_openmount_blocked_smoke_payload() -> Vec<u8> {
     // OpenMount(index=0) on a key-required mount -> status should be unsupported(5)
     vec![
-        0xB8, 0, 0, 0, 0,  // mov eax, 0 (index)
-        0xE7, 0xE1,        // out 0xE1, eax (arg0)
+        0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
+        0xE7, 0xE1, // out 0xE1, eax (arg0)
         0xB8, 17, 0, 0, 0, // mov eax, 17 (OpenMount)
-        0xE7, 0xE0,        // out 0xE0, eax (op)
-        0xE5, 0xE4,        // in eax, 0xE4 (status)
-        0xE6, 0xE9,        // out 0xE9, al
-        0xF4,              // hlt
+        0xE7, 0xE0, // out 0xE0, eax (op)
+        0xE5, 0xE4, // in eax, 0xE4 (status)
+        0xE6, 0xE9, // out 0xE9, al
+        0xF4, // hlt
     ]
 }
 
@@ -207,49 +207,44 @@ fn build_mount_syscall_smoke_payload() -> Vec<u8> {
     // GetMountHandle(index=0)(op=15) -> handle; GetObjectKind(handle)(op=16) -> al (5=VfsMount)
     vec![
         0xB8, 13, 0, 0, 0, // mov eax, 13
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0
-        0xE6, 0xE9,       // out 0xE9, al (count)
-
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0
+        0xE6, 0xE9, // out 0xE9, al (count)
         0xB8, 1, 0, 0, 0, // mov eax, 1 (index)
-        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xE7, 0xE1, // out 0xE1, eax (arg0)
         0xB8, 0, 0, 0, 0, // mov eax, 0 (field=flags)
-        0xE7, 0xE2,       // out 0xE2, eax (arg1)
-        0xB8, 14, 0, 0, 0,// mov eax, 14 (op)
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0
-        0xE6, 0xE9,       // out 0xE9, al (flags)
-
+        0xE7, 0xE2, // out 0xE2, eax (arg1)
+        0xB8, 14, 0, 0, 0, // mov eax, 14 (op)
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0
+        0xE6, 0xE9, // out 0xE9, al (flags)
         0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
-        0xE7, 0xE1,       // out 0xE1, eax (arg0)
-        0xB8, 15, 0, 0, 0,// mov eax, 15 (GetMountHandle)
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0 (handle)
-        0xE7, 0xE1,       // out 0xE1, eax (arg0 = handle)
-        0xB8, 16, 0, 0, 0,// mov eax, 16 (GetObjectKind)
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0
-        0xE6, 0xE9,       // out 0xE9, al (kind tag)
-
+        0xE7, 0xE1, // out 0xE1, eax (arg0)
+        0xB8, 15, 0, 0, 0, // mov eax, 15 (GetMountHandle)
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0 (handle)
+        0xE7, 0xE1, // out 0xE1, eax (arg0 = handle)
+        0xB8, 16, 0, 0, 0, // mov eax, 16 (GetObjectKind)
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0
+        0xE6, 0xE9, // out 0xE9, al (kind tag)
         // GetMountField(index=0, field=4 blocked_reason) -> should be 0
         0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
-        0xE7, 0xE1,       // out 0xE1, eax (arg0)
+        0xE7, 0xE1, // out 0xE1, eax (arg0)
         0xB8, 4, 0, 0, 0, // mov eax, 4 (field=blocked_reason)
-        0xE7, 0xE2,       // out 0xE2, eax (arg1)
-        0xB8, 14, 0, 0, 0,// mov eax, 14 (GetMountField)
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0
-        0xE6, 0xE9,       // out 0xE9, al (blocked_reason)
-
+        0xE7, 0xE2, // out 0xE2, eax (arg1)
+        0xB8, 14, 0, 0, 0, // mov eax, 14 (GetMountField)
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0
+        0xE6, 0xE9, // out 0xE9, al (blocked_reason)
         // OpenMount(index=0) -> returns mount handle (1 in this setup)
         0xB8, 0, 0, 0, 0, // mov eax, 0 (index)
-        0xE7, 0xE1,       // out 0xE1, eax (arg0)
-        0xB8, 17, 0, 0, 0,// mov eax, 17 (OpenMount)
-        0xE7, 0xE0,       // out 0xE0, eax
-        0xE5, 0xE0,       // in eax, 0xE0
-        0xE6, 0xE9,       // out 0xE9, al (handle low byte)
-
-        0xF4,             // hlt
+        0xE7, 0xE1, // out 0xE1, eax (arg0)
+        0xB8, 17, 0, 0, 0, // mov eax, 17 (OpenMount)
+        0xE7, 0xE0, // out 0xE0, eax
+        0xE5, 0xE0, // in eax, 0xE0
+        0xE6, 0xE9, // out 0xE9, al (handle low byte)
+        0xF4, // hlt
     ]
 }
 
@@ -257,14 +252,10 @@ fn build_mountinfo_smoke_payload() -> Vec<u8> {
     // Liest BootInfo mount_count/mount_table_gpa + ersten Mount-Eintrag.
     vec![
         0xA0, 0x54, 0x60, 0x00, 0x00, // mov al,[0x6054] mount_count
-        0xE6, 0xE9,
-        0xA0, 0x38, 0x60, 0x00, 0x00, // mov al,[0x6038] mount_table_gpa low byte
-        0xE6, 0xE9,
-        0xA0, 0x00, 0x61, 0x00, 0x00, // mov al,[0x6100] kind_len low byte
-        0xE6, 0xE9,
-        0xA0, 0x08, 0x61, 0x00, 0x00, // mov al,[0x6108] first char of kind
-        0xE6, 0xE9,
-        0xF4,
+        0xE6, 0xE9, 0xA0, 0x38, 0x60, 0x00, 0x00, // mov al,[0x6038] mount_table_gpa low byte
+        0xE6, 0xE9, 0xA0, 0x00, 0x61, 0x00, 0x00, // mov al,[0x6100] kind_len low byte
+        0xE6, 0xE9, 0xA0, 0x08, 0x61, 0x00, 0x00, // mov al,[0x6108] first char of kind
+        0xE6, 0xE9, 0xF4,
     ]
 }
 
@@ -272,57 +263,93 @@ fn build_bootinfo_smoke_payload() -> Vec<u8> {
     // Liest BootInfo v2 @0x6000: gibt version, 'B','R', entry-low-byte, gpu_mmio_base-low-byte aus.
     vec![
         0xA0, 0x08, 0x60, 0x00, 0x00, // mov al, [0x6008] version
-        0xE6, 0xE9,
-        0xA0, 0x00, 0x60, 0x00, 0x00, // mov al, [0x6000] 'B'
-        0xE6, 0xE9,
-        0xA0, 0x01, 0x60, 0x00, 0x00, // mov al, [0x6001] 'R'
-        0xE6, 0xE9,
-        0xA0, 0x20, 0x60, 0x00, 0x00, // mov al, [0x6020] entry low byte
-        0xE6, 0xE9,
-        0xA0, 0x40, 0x60, 0x00, 0x00, // mov al, [0x6040] gpu_mmio_base low byte
-        0xE6, 0xE9,
-        0xF4,
+        0xE6, 0xE9, 0xA0, 0x00, 0x60, 0x00, 0x00, // mov al, [0x6000] 'B'
+        0xE6, 0xE9, 0xA0, 0x01, 0x60, 0x00, 0x00, // mov al, [0x6001] 'R'
+        0xE6, 0xE9, 0xA0, 0x20, 0x60, 0x00, 0x00, // mov al, [0x6020] entry low byte
+        0xE6, 0xE9, 0xA0, 0x40, 0x60, 0x00, 0x00, // mov al, [0x6040] gpu_mmio_base low byte
+        0xE6, 0xE9, 0xF4,
     ]
 }
 
 fn build_gpu_mmio_payload() -> Vec<u8> {
     // POC: 2 Frames/2 Doorbells -> beweist Mid-Run-Servicing.
-    fn t3(op: u32, count: u32) -> u32 { (1u32<<30) | ((count & 0x3fff) << 16) | ((op & 0xff) << 8) }
-    let green: u32 = u32::from_le_bytes([0x20,0x60,0x20,0xff]);
-    let white: u32 = u32::from_le_bytes([0xf0,0xf0,0xf0,0xff]);
-    let red: u32 = u32::from_le_bytes([0xd0,0x30,0x30,0xff]);
-    let blue: u32 = u32::from_le_bytes([0x30,0x60,0xd0,0xff]);
+    fn t3(op: u32, count: u32) -> u32 {
+        (1u32 << 30) | ((count & 0x3fff) << 16) | ((op & 0xff) << 8)
+    }
+    let green: u32 = u32::from_le_bytes([0x20, 0x60, 0x20, 0xff]);
+    let white: u32 = u32::from_le_bytes([0xf0, 0xf0, 0xf0, 0xff]);
+    let red: u32 = u32::from_le_bytes([0xd0, 0x30, 0x30, 0xff]);
+    let blue: u32 = u32::from_le_bytes([0x30, 0x60, 0xd0, 0xff]);
     let cmds1: Vec<u32> = vec![
-        t3(0x10,1), green,
-        t3(0x11,5), 20,20,120,80, white,
-        t3(0x11,5), 60,50,40,30, red,
-        t3(0x20,0),
+        t3(0x10, 1),
+        green,
+        t3(0x11, 5),
+        20,
+        20,
+        120,
+        80,
+        white,
+        t3(0x11, 5),
+        60,
+        50,
+        40,
+        30,
+        red,
+        t3(0x20, 0),
     ];
     let cmds2: Vec<u32> = vec![
-        t3(0x11,5), 10,10,30,30, blue,
-        t3(0x20,0),
-        t3(0x30,1), 0x77, // FENCE(0x77)
+        t3(0x11, 5),
+        10,
+        10,
+        30,
+        30,
+        blue,
+        t3(0x20, 0),
+        t3(0x30, 1),
+        0x77, // FENCE(0x77)
     ];
     let mut code: Vec<u8> = Vec::new();
-    let mov_eax = |code: &mut Vec<u8>, v: u32| { code.push(0xB8); code.extend_from_slice(&v.to_le_bytes()); };
-    let mov_abs_eax = |code: &mut Vec<u8>, addr: u32| { code.push(0xA3); code.extend_from_slice(&addr.to_le_bytes()); };
+    let mov_eax = |code: &mut Vec<u8>, v: u32| {
+        code.push(0xB8);
+        code.extend_from_slice(&v.to_le_bytes());
+    };
+    let mov_abs_eax = |code: &mut Vec<u8>, addr: u32| {
+        code.push(0xA3);
+        code.extend_from_slice(&addr.to_le_bytes());
+    };
     // cmd buffer 1 @ 0x3000
-    for (i, dw) in cmds1.iter().enumerate() { mov_eax(&mut code, *dw); mov_abs_eax(&mut code, 0x3000 + (i as u32)*4); }
+    for (i, dw) in cmds1.iter().enumerate() {
+        mov_eax(&mut code, *dw);
+        mov_abs_eax(&mut code, 0x3000 + (i as u32) * 4);
+    }
     // cmd buffer 2 @ 0x3400
-    for (i, dw) in cmds2.iter().enumerate() { mov_eax(&mut code, *dw); mov_abs_eax(&mut code, 0x3400 + (i as u32)*4); }
+    for (i, dw) in cmds2.iter().enumerate() {
+        mov_eax(&mut code, *dw);
+        mov_abs_eax(&mut code, 0x3400 + (i as u32) * 4);
+    }
     // submit 1
-    mov_eax(&mut code, 0x3000); mov_abs_eax(&mut code, 0x0002_0000);
-    mov_eax(&mut code, 0);      mov_abs_eax(&mut code, 0x0002_0004);
-    mov_eax(&mut code, cmds1.len() as u32); mov_abs_eax(&mut code, 0x0002_0008);
-    mov_eax(&mut code, 1);      mov_abs_eax(&mut code, 0x0002_000C);
+    mov_eax(&mut code, 0x3000);
+    mov_abs_eax(&mut code, 0x0002_0000);
+    mov_eax(&mut code, 0);
+    mov_abs_eax(&mut code, 0x0002_0004);
+    mov_eax(&mut code, cmds1.len() as u32);
+    mov_abs_eax(&mut code, 0x0002_0008);
+    mov_eax(&mut code, 1);
+    mov_abs_eax(&mut code, 0x0002_000C);
     // submit 2
-    mov_eax(&mut code, 0x3400); mov_abs_eax(&mut code, 0x0002_0000);
-    mov_eax(&mut code, 0);      mov_abs_eax(&mut code, 0x0002_0004);
-    mov_eax(&mut code, cmds2.len() as u32); mov_abs_eax(&mut code, 0x0002_0008);
-    mov_eax(&mut code, 1);      mov_abs_eax(&mut code, 0x0002_000C);
+    mov_eax(&mut code, 0x3400);
+    mov_abs_eax(&mut code, 0x0002_0000);
+    mov_eax(&mut code, 0);
+    mov_abs_eax(&mut code, 0x0002_0004);
+    mov_eax(&mut code, cmds2.len() as u32);
+    mov_abs_eax(&mut code, 0x0002_0008);
+    mov_eax(&mut code, 1);
+    mov_abs_eax(&mut code, 0x0002_000C);
     // read completed_fence -> debugcon (low byte, expect 0x77)
-    code.push(0xA1); code.extend_from_slice(&0x0002_0038u32.to_le_bytes()); // mov eax,[abs]
-    code.push(0xE6); code.push(0xE9); // out 0xE9, al
+    code.push(0xA1);
+    code.extend_from_slice(&0x0002_0038u32.to_le_bytes()); // mov eax,[abs]
+    code.push(0xE6);
+    code.push(0xE9); // out 0xE9, al
     code.push(0xF4); // hlt
     code
 }

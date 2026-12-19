@@ -122,10 +122,18 @@ impl<B: Backend> Machine<B> {
         matches!(result, BusResult::Handled(_))
     }
 
-    pub fn cpu(&self) -> &B { &self.cpu }
-    pub fn cpu_mut(&mut self) -> &mut B { &mut self.cpu }
-    pub fn bus(&self) -> &Bus { &self.bus }
-    pub fn bus_mut(&mut self) -> &mut Bus { &mut self.bus }
+    pub fn cpu(&self) -> &B {
+        &self.cpu
+    }
+    pub fn cpu_mut(&mut self) -> &mut B {
+        &mut self.cpu
+    }
+    pub fn bus(&self) -> &Bus {
+        &self.bus
+    }
+    pub fn bus_mut(&mut self) -> &mut Bus {
+        &mut self.bus
+    }
 }
 impl<B: Backend> Backend for Machine<B> {
     fn name(&self) -> &'static str {

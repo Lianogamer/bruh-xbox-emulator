@@ -358,7 +358,6 @@ mod tests {
     }
 }
 
-
 // GetBootInfo(field_id) syscall fields
 pub const BOOTINFO_FIELD_ENTRY: u32 = 0;
 pub const BOOTINFO_FIELD_IMAGE_BASE: u32 = 1;

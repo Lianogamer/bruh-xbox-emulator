@@ -141,11 +141,17 @@ impl KernelObject {
     }
 
     pub fn as_vfs_mount(&self) -> Result<&VfsMountObject> {
-        match self { Self::VfsMount(v) => Ok(v), _ => Err(Error::WrongObjectType) }
+        match self {
+            Self::VfsMount(v) => Ok(v),
+            _ => Err(Error::WrongObjectType),
+        }
     }
 
     pub fn as_vfs_file(&self) -> Result<&VfsFileObject> {
-        match self { Self::VfsFile(v) => Ok(v), _ => Err(Error::WrongObjectType) }
+        match self {
+            Self::VfsFile(v) => Ok(v),
+            _ => Err(Error::WrongObjectType),
+        }
     }
 }
 
