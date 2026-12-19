@@ -213,10 +213,10 @@ Golden-Frame-Vergleich im CI.
 5. **[x] End-to-End Golden erweitert:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (+ StubByHash + Trace-Assertion + VFS-RO-Write + WaitReason).
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
-1. **[x] PE-Import-Directory Metadaten (plain-PE POC):** `parse_pe_import_names` liest DLL-Namen aus Import-Directory (kein Link/Patch); BootPlan `pe-imports` Note + Test.
-2. **[x] Loader→Kernel Stub-Table Auto-Seed:** `KernelState::set_import_stubs`/`seed_import_stubs_from_names`; `run xex-homebrew-poc` seedet aus BootPlan-Imports.
-3. **[x] Trace/Stub-Report im xex-homebrew-poc:** stabile CLI-Ausgabe für Trace-Count + Import-Stub-Calls.
-4. **[x] Unknown-Stub-Hash Fehlerpfad (Guest):** `Flat32UnknownStubHashDemo` + WHPX-Golden `golden_unknown_stub_hash_error_and_trace` (Status 5 + Trace-Eintrag).
+1. **[x] PE-Import-Directory Metadaten (plain-PE POC):** `parse_pe_import_names`/`parse_pe_imports` (DLL + Funktionsname/Ordinal, kein Link/Patch); BootPlan `pe-imports` Note + Tests.
+2. **[x] Loader→Kernel Stub-Table Auto-Seed:** `KernelState::set_import_stubs`/`seed_import_stubs_from_names`/`push_import_stub`; `run xex-homebrew-poc` seedet aus BootPlan-Imports.
+3. **[x] XEX2-LoadImage/Report Import-Metadaten:** `Xex2LoadImage.pe_imports` trägt geparste PE-Imports (synthetischer POC-Pfad).
+4. **[x] Unknown-Stub-Hash + Auto-Seed Golden:** `Flat32UnknownStubHashDemo`/`golden_unknown_stub_hash_error_and_trace`; `golden_xex2_plain_pe_import_table_stubhash_autoseed` (PE-Import-Tabelle -> BootPlan-Imports -> Stub-Autoseed -> StubByHash ok/unknown).
 5. **[x] Mini-ABI/Contract-Doku:** `docs/xex2-homebrew-poc-abi.md` (unterstützt/nicht unterstützt, Syscall-Transport/Ops, Grenzen).
 
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).

@@ -121,6 +121,8 @@ pub enum WhpxGuestMode {
     Flat32StubHashTraceDemo,
     /// Unknown stub hash -> deterministischer Fehlerstatus + Trace.
     Flat32UnknownStubHashDemo,
+    /// Two stub hash dispatches (known/unknown).
+    Flat32StubHashTwoDemo,
 }
 
 impl WhpxGuestMode {
@@ -160,6 +162,7 @@ impl WhpxGuestMode {
             Self::Flat32ImportRelocComboDemo => GuestMode::Flat32ImportRelocComboDemo,
             Self::Flat32StubHashTraceDemo => GuestMode::Flat32StubHashTraceDemo,
             Self::Flat32UnknownStubHashDemo => GuestMode::Flat32UnknownStubHashDemo,
+            Self::Flat32StubHashTwoDemo => GuestMode::Flat32StubHashTwoDemo,
         }
     }
 }

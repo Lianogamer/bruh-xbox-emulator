@@ -286,6 +286,18 @@ impl KernelState {
         self.import_stubs = entries;
     }
 
+    pub fn push_import_stub(&mut self, name: &str, ordinal: u32, status: &str) {
+        let idx = self.import_stubs.len() as u32;
+        self.import_stubs.push(ImportStubEntry {
+            name: name.into(),
+            status: status.into(),
+            stub_addr: 0xFFFF_0000u64 + (idx as u64) * 0x10,
+            ordinal,
+            name_hash: fnv1a32(name.as_bytes()),
+        });
+        self.boot_info.import_count = self.import_stubs.len() as u64;
+    }
+
     pub fn seed_import_stubs_from_names(&mut self, names: &[String]) {
         let entries = names
             .iter()
