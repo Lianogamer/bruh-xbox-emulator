@@ -1,0 +1,49 @@
+# XEX2 Homebrew POC ABI / Contract (synthetisch)
+
+Status: **POC / nicht kompatibel mit echten Xbox-XEX2-Titeln**.
+
+## Zweck
+Deterministischer Bring-up-Pfad für den Loader/Kernel/Gast-Syscall-Stack ohne Keys, ohne Entschlüsselung, ohne Signatur-Bypass.
+
+## Unterstütztes Input-Format (nur dieser POC-Pfad)
+- Container beginnt mit `XEX2`.
+- `pe_data_offset` zeigt auf ein eingebettetes, **unverschlüsseltes** `PE\0\0`-Image (synthetischer Container).
+- Loader mappt PE-Sections in ein Image (raw_ptr relativ zum PE-Start, bounded) und kann bounded Base-Relocs anwenden:
+  - `ABSOLUTE(0)`, `HIGHLOW(3/PE32)`, `DIR64(10/PE32+)`.
+- Entry = `image_base + entry_rva` (oder XEX2-Header-Fallback im synthetischen Pfad).
+
+Nicht unterstützt: echte XEX2-Verschlüsselung/Kompression, Signaturprüfung, Retail-Keys, echte Import-Thunks/Linking, echte PE-Loader-Semantik, TLS/Exports/Resources, echte Modulabhängigkeiten.
+
+## CLI
+- `bruh run xex-homebrew-poc` (Windows/WHPX): lädt synthetisches XEX2, mappt/relociert, seedet Import-Stub-Metadaten aus BootPlan, startet Flat32-Gast bis `HLT`, druckt Debugcon/Trace/Stub-Report.
+
+## Syscall-Transport (POC, IO-Ports)
+32-bit IO:
+- `0xE1` = ARG0
+- `0xE2` = ARG1
+- `0xE3` = ARG2
+- `0xE0` = OP (write löst Dispatch aus, read liefert letztes Ergebnis-low32)
+- `0xE4` = STATUS (`0=OK,1=Generic,2=InvalidHandle,3=WrongObjectType,4=OutOfBounds,5=Unsupported,6=KeyRequired`)
+
+## Syscall-Subset (aktuell)
+Siehe `bruh_hv::SyscallOp` / `bruh_cpu::whpx::guest_sdk` Konstanten. Wichtige POC-Ops:
+- `0` GetAbiVersion
+- `1` Alloc
+- `2` CloseHandle
+- `3..12` Thread/Event/Semaphore/Exit/BootInfo
+- `13..22,27,33` VFS/Mount/FileInfo/Read (read-only)
+- `23..26,31,32,34,35,37..39,43` Objekt/Thread/Sched/Wait-Reason (Metadaten, kein echter CPU-Kontextswitch)
+- `28` GetXamInfo (Stub-Metadaten)
+- `29..30` MmReserve/MmQueryProtect (POC)
+- `36,41,42,44` Import-Stub-Dispatch/Query (Metadaten, kein Link)
+- `40` WriteFile (deterministisch read-only blockiert)
+- `45,46` Trace-Count/Entry (Ringpuffer-Metadaten)
+
+## Garantien (POC)
+- Deterministische Statuscodes/Trace-Einträge für getestete Fehlerpfade.
+- Keine echte OS-Semantik: kein Preemption, keine echten Handles/Objekte des XboxOS, keine echten XAM/Kernel-Imports.
+
+## Nicht-Ziele dieses Contracts
+- Retail-XEX/XVC-Kompatibilität
+- Netzwerk/Live/DRM
+- GPU/Audio-Hardwarepfad über diesen Contract (separate POCs)

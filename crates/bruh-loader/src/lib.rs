@@ -950,6 +950,70 @@ struct PeImagePlan {
     sections: Vec<PeSectionMap>,
 }
 
+fn pe_rva_to_file_offset(plan: &PeImagePlan, pe_off: usize, rva: u32) -> Option<usize> {
+    for s in &plan.sections {
+        let va = s.virtual_address;
+        let span = std::cmp::max(s.virtual_size, s.raw_size);
+        if rva >= va && (rva as u64) < (va as u64) + (span as u64) {
+            let delta = (rva - va) as usize;
+            let raw = s.raw_ptr as usize;
+            if delta <= s.raw_size as usize {
+                return Some(pe_off.checked_add(raw)?.checked_add(delta)?);
+            }
+        }
+    }
+    // fallback: header/raw area
+    Some(pe_off.checked_add(rva as usize)?)
+}
+
+fn read_cstring(bytes: &[u8], off: usize, max: usize) -> Option<String> {
+    let mut out = Vec::new();
+    for i in 0..max {
+        let b = *bytes.get(off + i)?;
+        if b == 0 { break; }
+        if !(b.is_ascii_graphic() || b == b' ' || b == b'.' || b == b'-' || b == b'_') { return None; }
+        out.push(b);
+    }
+    if out.is_empty() { return None; }
+    String::from_utf8(out).ok()
+}
+
+fn parse_pe_import_names(bytes: &[u8], pe_off: usize) -> Result<Vec<String>> {
+    let plan = parse_pe_image_plan(bytes, pe_off)?;
+    // data dir 1 = import table
+    let coff = pe_off + 4;
+    let opt_size = read_u16_le(bytes, coff + 16).ok_or(Error::Parse("PE opt header size fehlt"))? as usize;
+    let opt = coff + 20;
+    let magic = read_u16_le(bytes, opt).ok_or(Error::Parse("PE optional magic fehlt"))?;
+    let data_dirs_off = match magic { 0x10b => opt + 96, 0x20b => opt + 112, _ => return Err(Error::Unsupported("PE optional header magic unbekannt")) };
+    let _ = opt_size;
+    let import_rva = read_u32_le(bytes, data_dirs_off + 8).unwrap_or(0);
+    let import_size = read_u32_le(bytes, data_dirs_off + 12).unwrap_or(0);
+    if import_rva == 0 || import_size == 0 {
+        return Ok(Vec::new());
+    }
+    let mut imports = Vec::new();
+    let mut desc_off = pe_rva_to_file_offset(&plan, pe_off, import_rva).ok_or(Error::Parse("import dir rva"))?;
+    for _ in 0..256 {
+        if desc_off + 20 > bytes.len() { break; }
+        let oft = read_u32_le(bytes, desc_off).unwrap_or(0);
+        let name_rva = read_u32_le(bytes, desc_off + 12).unwrap_or(0);
+        let ft = read_u32_le(bytes, desc_off + 16).unwrap_or(0);
+        if oft == 0 && name_rva == 0 && ft == 0 { break; }
+        if name_rva != 0 {
+            if let Some(noff) = pe_rva_to_file_offset(&plan, pe_off, name_rva) {
+                if let Some(name) = read_cstring(bytes, noff, 128) {
+                    imports.push(name);
+                }
+            }
+        }
+        desc_off += 20;
+    }
+    imports.sort();
+    imports.dedup();
+    Ok(imports)
+}
+
 fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
     if bytes.get(pe_off..pe_off + 4) != Some(b"PE\0\0") {
         return Err(Error::Parse("PE signature fehlt"));
@@ -1305,24 +1369,33 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             .push(format!("xex-index-warnings={}", idx.warnings.len()));
                     }
                     plan.notes.extend(idx.notes.clone());
-                    // POC: plain-PE Reloc-Report (nur wenn unverschluesseltes PE im Container liegt)
+                    // POC: plain-PE Reloc/Import-Report (nur wenn unverschluesseltes PE im Container liegt)
                     let pe_off = idx.header.as_ref().map(|h| h.pe_data_offset as usize);
                     if let Some(pe_off) = pe_off
                         && bytes.get(pe_off..pe_off + 4) == Some(b"PE\0\0")
-                        && let Ok(pe) = parse_pe_image_plan(bytes, pe_off)
                     {
-                        plan.pe_reloc_rva = pe.reloc_rva;
-                        plan.pe_reloc_size = pe.reloc_size;
-                        plan.pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
-                            Some(b) => u16::from_le_bytes([b[0], b[1]]),
-                            None => 0,
-                        });
-                        plan.notes.push(format!(
-                            "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
-                            plan.pe_reloc_rva,
-                            plan.pe_reloc_size,
-                            plan.pe_format.unwrap_or(0)
-                        ));
+                        if let Ok(pe) = parse_pe_image_plan(bytes, pe_off) {
+                            plan.pe_reloc_rva = pe.reloc_rva;
+                            plan.pe_reloc_size = pe.reloc_size;
+                            plan.pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
+                                Some(b) => u16::from_le_bytes([b[0], b[1]]),
+                                None => 0,
+                            });
+                            plan.notes.push(format!(
+                                "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
+                                plan.pe_reloc_rva,
+                                plan.pe_reloc_size,
+                                plan.pe_format.unwrap_or(0)
+                            ));
+                        }
+                        if let Ok(imports) = parse_pe_import_names(bytes, pe_off) {
+                            if !imports.is_empty() && plan.imports.is_empty() {
+                                plan.imports = imports.clone();
+                            }
+                            if !imports.is_empty() {
+                                plan.notes.push(format!("pe-imports: {}", imports.join(",")));
+                            }
+                        }
                     }
                     let stubs = plan.import_stub_resolutions();
                     let stub_known = stubs.iter().filter(|s| s.status == "stub").count();
@@ -2231,3 +2304,44 @@ mod tests {
         assert_eq!(t[2].stub_addr, 0xFFFF_0020);
     }
 }
+
+    #[test]
+    fn parse_pe_import_names_reads_dll_names() {
+        // Minimal PE32 with .rdata containing one import descriptor pointing to "xboxkrnl.exe"
+        let image_base: u32 = 0x0040_0000;
+        let mut pe = vec![0u8; 0x400];
+        pe[0..4].copy_from_slice(b"PE\0\0");
+        pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+        pe[6..8].copy_from_slice(&1u16.to_le_bytes()); // 1 section
+        pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+        pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+        let opt = 24;
+        pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+        pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+        pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes()); // section align
+        pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes()); // file align
+        pe[opt + 56..opt + 60].copy_from_slice(&0x3000u32.to_le_bytes()); // size_of_image
+        pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes()); // headers size
+        // data dir 1 (import) at opt+96 + 1*8
+        let dd1 = opt + 96 + 8;
+        pe[dd1..dd1 + 4].copy_from_slice(&0x2000u32.to_le_bytes()); // import rva
+        pe[dd1 + 4..dd1 + 8].copy_from_slice(&0x28u32.to_le_bytes());
+        // section .rdata at VA 0x2000 raw 0x200
+        let sh = opt + 224;
+        pe[sh..sh + 8].copy_from_slice(b".rdata\0\0");
+        pe[sh + 8..sh + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh + 12..sh + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+        pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        // rdata: import descriptor (20 bytes) + zero descriptor + dll name
+        let r = 0x200usize;
+        // descriptor: OriginalFirstThunk=0, TimeDateStamp=0, ForwarderChain=0, NameRVA=0x2028, FirstThunk=0
+        pe[r + 12..r + 16].copy_from_slice(&0x2028u32.to_le_bytes());
+        // second descriptor all zero (terminator) already
+        let name_off = r + 0x28;
+        let name = b"xboxkrnl.exe\0";
+        pe[name_off..name_off + name.len()].copy_from_slice(name);
+
+        let names = parse_pe_import_names(&pe, 0).unwrap();
+        assert_eq!(names, vec!["xboxkrnl.exe".to_string()]);
+    }

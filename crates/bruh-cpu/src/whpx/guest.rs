@@ -105,6 +105,7 @@ pub(super) enum GuestMode {
     Flat32VfsWriteBlockDemo,
     Flat32ImportRelocComboDemo,
     Flat32StubHashTraceDemo,
+    Flat32UnknownStubHashDemo,
 }
 
 impl GuestMode {
@@ -138,6 +139,7 @@ impl GuestMode {
             Self::Flat32VfsWriteBlockDemo => build_vfs_write_block_demo_payload(),
             Self::Flat32ImportRelocComboDemo => build_import_reloc_combo_demo_payload(),
             Self::Flat32StubHashTraceDemo => build_stub_hash_trace_demo_payload(),
+            Self::Flat32UnknownStubHashDemo => build_unknown_stub_hash_demo_payload(),
         }
     }
 
@@ -1304,6 +1306,33 @@ fn build_stub_hash_trace_demo_payload() -> Vec<u8> {
     a.debugcon_emit_al();
 
     // GetTraceEntry(0,1) status -> 0
+    a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 1);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_unknown_stub_hash_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // CallImportStubByHash(0xDEADBEEF) -> unknown => Unsupported status 5
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, 0xDEAD_BEEF, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // GetTraceCount -> status, count (1)
+    a.syscall_call0_status(SYSCALL_OP_GET_TRACE_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetTraceEntry(0,1) -> status field of first trace entry (5)
     a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 1);
     a.syscall_read_status_al();
     a.debugcon_emit_al();

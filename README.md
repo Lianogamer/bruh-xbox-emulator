@@ -52,6 +52,9 @@ docs/plan.md          Meilensteinplan
 docs/research.md      Verifizierte Findings & offene Fragen
 ```
 
+## POC-Dokumente
+- `docs/xex2-homebrew-poc-abi.md` — synthetischer XEX2-Homebrew-POC-Contract/ABI (kein Retail/keine Keys).
+
 ## Grundregeln
 
 - Firmware, Keys und Spiele stammen **ausschließlich** vom Nutzer. Keine solchen Dateien im Repo.

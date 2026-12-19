@@ -207,10 +207,19 @@ Golden-Frame-Vergleich im CI.
 
 **Nächster 5er-Block (Kernel/Loader/Observability POC, abgeschlossen):**
 1. **[x] Guest-Payload StubByHash + Trace-Query:** `Flat32StubHashTraceDemo` (CallImportStubByHash + GetTraceCount/GetTraceEntry -> Debugcon) + WHPX-Golden `golden_stub_hash_and_trace_query`.
-2. **[x] Syscall-Fehlercode-Determinismus:** Device-Test `syscall_error_status_codes_are_deterministic` (InvalidHandle=2, OutOfBounds=4, UnknownStubHash/Unsupported=5) + Trace-Status geprüft.
-3. **[x] BootPlan/Inspect Import-Stub Notes:** stabile `import-stub: ordinal=... name=... status=... hash=0x...` Notes im BootPlan; Inspect/CLI geben hash/ordinal aus.
-4. **[x] Trace-Ringbuffer-Overflow:** Device-Test `trace_ringbuffer_is_bounded_and_drops_oldest` (bounded 1024, älteste fallen raus).
-5. **[x] End-to-End Golden erweitert:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (PE-XEX2 + Reloc + StubByHash + Trace-Ringpuffer + VFS-RO-Write + WaitReason + XAM).
+2. **[x] Syscall-Fehlercode-Determinismus:** Device-Test `syscall_error_status_codes_are_deterministic` (InvalidHandle=2, OutOfBounds=4, UnknownStubHash/Unsupported=5) + Trace-Status.
+3. **[x] BootPlan/Inspect Import-Stub Notes:** stabile `import-stub: ordinal/name/status/hash` Notes im BootPlan; Inspect/CLI geben hash/ordinal aus.
+4. **[x] Trace-Ringbuffer-Overflow:** Device-Test `trace_ringbuffer_is_bounded_and_drops_oldest` (bounded 1024).
+5. **[x] End-to-End Golden erweitert:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (+ StubByHash + Trace-Assertion + VFS-RO-Write + WaitReason).
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Import-Directory Metadaten (plain-PE POC):** `parse_pe_import_names` liest DLL-Namen aus Import-Directory (kein Link/Patch); BootPlan `pe-imports` Note + Test.
+2. **[x] Loader→Kernel Stub-Table Auto-Seed:** `KernelState::set_import_stubs`/`seed_import_stubs_from_names`; `run xex-homebrew-poc` seedet aus BootPlan-Imports.
+3. **[x] Trace/Stub-Report im xex-homebrew-poc:** stabile CLI-Ausgabe für Trace-Count + Import-Stub-Calls.
+4. **[x] Unknown-Stub-Hash Fehlerpfad (Guest):** `Flat32UnknownStubHashDemo` + WHPX-Golden `golden_unknown_stub_hash_error_and_trace` (Status 5 + Trace-Eintrag).
+5. **[x] Mini-ABI/Contract-Doku:** `docs/xex2-homebrew-poc-abi.md` (unterstützt/nicht unterstützt, Syscall-Transport/Ops, Grenzen).
+
+**Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)

@@ -280,18 +280,7 @@ fn run_xex_homebrew_poc() {
         dev.kernel.boot_info.image_size = image.len() as u64;
         dev.kernel.boot_info.entry = entry;
         dev.kernel.boot_info.title_id = 0; // XEX2-POC hat keine echte TitleId
-        dev.kernel.boot_info.import_count = boot_plan.imports.len() as u64;
-        dev.kernel.import_stubs = import_stubs
-            .iter()
-            .enumerate()
-            .map(|(i, s)| bruh_hv::ImportStubEntry {
-                name_hash: bruh_hv::syscall::fnv1a32(s.name.as_bytes()),
-                name: s.name.clone(),
-                status: s.status.to_string(),
-                stub_addr: 0xFFFF_0000u64 + (i as u64) * 0x10,
-                ordinal: i as u32,
-            })
-            .collect();
+        dev.kernel.seed_import_stubs_from_names(&boot_plan.imports);
         let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
         let _thread =
             dev.kernel
@@ -349,6 +338,12 @@ fn run_xex_homebrew_poc() {
         println!("{}", bruh_cpu::trace::TraceEvent::to_json_line(e));
     }
     println!("rip=0x{:x}", machine.instruction_pointer().0);
+    let dev = syscall.borrow();
+    println!("xex2-poc: syscall_trace_count={}", dev.kernel.syscall_trace.len());
+    println!("xex2-poc: import_stub_calls={}", dev.kernel.import_stub_calls.len());
+    for c in &dev.kernel.import_stub_calls {
+        println!("xex2-poc: import_stub_call index={} thread={}", c.0, c.1);
+    }
 }
 
 #[cfg(windows)]

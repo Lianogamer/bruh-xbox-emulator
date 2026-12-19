@@ -281,6 +281,38 @@ impl KernelState {
         Ok(())
     }
 
+    pub fn set_import_stubs(&mut self, entries: Vec<ImportStubEntry>) {
+        self.boot_info.import_count = entries.len() as u64;
+        self.import_stubs = entries;
+    }
+
+    pub fn seed_import_stubs_from_names(&mut self, names: &[String]) {
+        let entries = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let lower = name.to_ascii_lowercase();
+                let status = if lower.contains("xboxkrnl")
+                    || lower.contains("xam")
+                    || lower.contains("xbdm")
+                    || lower.contains("xapi")
+                {
+                    "stub"
+                } else {
+                    "unknown"
+                };
+                ImportStubEntry {
+                    name: name.clone(),
+                    status: status.into(),
+                    stub_addr: 0xFFFF_0000u64 + (i as u64) * 0x10,
+                    ordinal: i as u32,
+                    name_hash: fnv1a32(name.as_bytes()),
+                }
+            })
+            .collect();
+        self.set_import_stubs(entries);
+    }
+
     pub fn dispatch(&mut self, call: Syscall, args: &[u64]) -> Result<SyscallResult> {
         match call {
             Syscall::GetAbiVersion => Ok(SyscallResult::ok(KERNEL_ABI_VERSION)),

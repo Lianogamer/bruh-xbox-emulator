@@ -119,6 +119,8 @@ pub enum WhpxGuestMode {
     Flat32ImportRelocComboDemo,
     /// Import-Stub-By-Hash + Trace-Query Demo.
     Flat32StubHashTraceDemo,
+    /// Unknown stub hash -> deterministischer Fehlerstatus + Trace.
+    Flat32UnknownStubHashDemo,
 }
 
 impl WhpxGuestMode {
@@ -157,6 +159,7 @@ impl WhpxGuestMode {
             Self::Flat32VfsWriteBlockDemo => GuestMode::Flat32VfsWriteBlockDemo,
             Self::Flat32ImportRelocComboDemo => GuestMode::Flat32ImportRelocComboDemo,
             Self::Flat32StubHashTraceDemo => GuestMode::Flat32StubHashTraceDemo,
+            Self::Flat32UnknownStubHashDemo => GuestMode::Flat32UnknownStubHashDemo,
         }
     }
 }

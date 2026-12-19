@@ -1656,3 +1656,30 @@ fn golden_stub_hash_and_trace_query() {
     // trace[0].op status=0,op=44; trace[0].status status=0,status=0
     assert_eq!(debugcon.borrow().bytes, vec![0, 0, 1, 0, 44, 0, 0]);
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_unknown_stub_hash_error_and_trace() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::{GuestVirt, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32UnknownStubHashDemo).unwrap();
+    cpu.set_auto_handle(false);
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(events.last().unwrap().reason, bruh_cpu::ExitReason::Halted));
+    // unknown hash -> status 5; trace_count -> 0,1; trace[0].status -> 0,5
+    assert_eq!(debugcon.borrow().bytes, vec![5, 0, 1, 0, 5]);
+    let trace = &syscall.borrow().kernel.syscall_trace;
+    assert_eq!(trace[0].op, bruh_hv::SyscallOp::CallImportStubByHash as u32);
+    assert_eq!(trace[0].status, 5);
+}
