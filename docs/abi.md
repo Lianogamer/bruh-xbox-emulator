@@ -126,3 +126,19 @@ Hinweise:
 - Felder außerhalb der Tabelle sind reserviert (0).
 - v1 war ein frühes POC-Layout; v2 ist die aktuelle stabilisierte POC-ABI.
 - Keine Sicherheits-/Authentizitätsgarantie; nur Bring-up-Vertrag für Homebrew-Gäste.
+
+## 10. Syscall-POC-Port (Phase 2, bring-up)
+
+Separater, symbolischer Syscall-Transport fuer Kernel-Objektmodell-Tests (nicht Xbox-ABI).
+
+| Port  | Name | Richtung | Bedeutung |
+|------:|------|----------|-----------|
+| `0xE0` | `SYSCALL_OP` | OUT/IN | Op-ID ausloesen / letztes Ergebnis lesen (u32 low) |
+| `0xE1` | `SYSCALL_ARG0` | OUT/IN | arg0 |
+| `0xE2` | `SYSCALL_ARG1` | OUT/IN | arg1 |
+| `0xE3` | `SYSCALL_ARG2` | OUT/IN | arg2 (reserviert/teilweise genutzt) |
+| `0xE4` | `SYSCALL_STATUS` | IN | 0=ok, 1=error |
+
+Ablauf: ARGs setzen, OP schreiben (dispatch), STATUS lesen, Ergebnis ueber OP lesen.
+Op-IDs sind die symbolischen `bruh_hv::SyscallOp`-Werte (siehe `crates/bruh-hv/src/device.rs`).
+Rueckgabewerte/Fehlercodes sind POC-spezifisch; Golden-Tests definieren das erwartete Verhalten.

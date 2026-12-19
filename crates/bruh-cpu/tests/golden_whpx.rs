@@ -402,3 +402,80 @@ fn golden_kernel_objects_alloc_event_semaphore_thread() {
     // Alloc sollte den Bump-Heap bewegt haben.
     assert!(syscall.borrow().kernel.heap.used() >= 0x100);
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_kernel_thread_info_and_stats() {
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode, guest_sdk::*},
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut a = GuestAsm::new();
+    // CreateThread(entry=0x1111, stack=0x8000) -> handle in [0x5000]
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x1111, 0x8000, 0x5000);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0 ok
+
+    // GetObjectKind(handle) -> expect 1 (Thread)
+    a.syscall_set_arg0_from_mem(0x5000);
+    a.syscall_set_arg1(0);
+    a.syscall_invoke(SYSCALL_OP_GET_OBJECT_KIND);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0 ok
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1 thread
+
+    // GetObjectInfo(handle, field=3 suspended) -> 0
+    a.syscall_set_arg0_from_mem(0x5000);
+    a.syscall_set_arg1(1);
+    a.syscall_invoke(SYSCALL_OP_GET_OBJECT_INFO);
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 0
+
+    // GetKernelStat(field=0 total_objects) -> expect 1
+    a.syscall_call_store_result(SYSCALL_OP_GET_KERNEL_STAT, 0, 0, 0x5004);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1
+
+    // ExitThread(0x33)
+    a.syscall_set_arg0(0x33);
+    a.syscall_invoke(SYSCALL_OP_EXIT_THREAD);
+    a.hlt();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(0x7000, a.bytes()).unwrap();
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let kernel = bruh_hv::KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let syscall = Rc::new(RefCell::new(bruh_hv::SyscallDevice::new(kernel)));
+
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(200_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+
+    // create_thread ok, get_kind ok, kind=1, suspended=0, get_stat ok, total_objects=1
+    assert_eq!(debugcon.borrow().bytes, vec![0, 0, 1, 0, 0, 1]);
+    let handle_bytes = machine.cpu().read_guest(0x5000, 4).unwrap();
+    let handle = u32::from_le_bytes(handle_bytes.try_into().unwrap());
+    assert!(handle > 0);
+    assert_eq!(syscall.borrow().kernel.objects.len(), 1);
+    assert_eq!(syscall.borrow().kernel.last_exit_code, Some(0x33));
+}
