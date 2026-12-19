@@ -103,6 +103,13 @@ impl RingBuffer {
     }
 }
 
+/// Minimale interne Shader-IR (POC, kein DXBC/ISA).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShaderIr {
+    Solid { rgba: [u8; 4] },
+    Textured { texture_index: usize },
+}
+
 /// POC-GPU-Kommandos (eigene Test-Opcode-IDs, NICHT echte PM4-Hardware-IDs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuCommand {
@@ -117,6 +124,13 @@ pub enum GpuCommand {
         h: u32,
         rgba: [u8; 4],
     },
+    DrawRectShader {
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        shader_index: u32,
+    },
     Present,
     Fence {
         value: u32,
@@ -125,6 +139,7 @@ pub enum GpuCommand {
 pub const POC_OP_NOP: u8 = 0x00;
 pub const POC_OP_CLEAR: u8 = 0x10;
 pub const POC_OP_DRAW_RECT: u8 = 0x11;
+pub const POC_OP_DRAW_RECT_SHADER: u8 = 0x12;
 pub const POC_OP_PRESENT: u8 = 0x20;
 pub const POC_OP_FENCE: u8 = 0x30;
 
@@ -149,6 +164,11 @@ const POC_OPCODE_TABLE: &[PocOpcodeDesc] = &[
     PocOpcodeDesc {
         opcode: POC_OP_DRAW_RECT,
         name: "DRAW_RECT",
+        min_dwords: 5,
+    },
+    PocOpcodeDesc {
+        opcode: POC_OP_DRAW_RECT_SHADER,
+        name: "DRAW_RECT_SHADER",
         min_dwords: 5,
     },
     PocOpcodeDesc {
@@ -197,6 +217,13 @@ pub fn decode_poc_command(header: u32, payload: &[u32]) -> Result<GpuCommand> {
             h: payload[3],
             rgba: payload[4].to_le_bytes(),
         }),
+        POC_OP_DRAW_RECT_SHADER => Ok(GpuCommand::DrawRectShader {
+            x: payload[0],
+            y: payload[1],
+            w: payload[2],
+            h: payload[3],
+            shader_index: payload[4],
+        }),
         POC_OP_PRESENT => Ok(GpuCommand::Present),
         POC_OP_FENCE => Ok(GpuCommand::Fence { value: payload[0] }),
         _ => Err(Error::Unsupported("unbekannter POC-GPU-Opcode")),
@@ -207,6 +234,8 @@ pub struct SoftwareGpu {
     pub framebuffer: framebuffer::Framebuffer,
     pub present_count: u64,
     pub completed_fence: u32,
+    pub textures: Vec<framebuffer::Texture>,
+    pub shaders: Vec<ShaderIr>,
 }
 impl SoftwareGpu {
     pub fn new(width: u32, height: u32) -> Self {
@@ -214,7 +243,21 @@ impl SoftwareGpu {
             framebuffer: framebuffer::Framebuffer::new(width, height, [0, 0, 0, 255]),
             present_count: 0,
             completed_fence: 0,
+            textures: Vec::new(),
+            shaders: Vec::new(),
         }
+    }
+
+    pub fn push_texture(&mut self, tex: framebuffer::Texture) -> usize {
+        let idx = self.textures.len();
+        self.textures.push(tex);
+        idx
+    }
+
+    pub fn push_shader(&mut self, shader: ShaderIr) -> usize {
+        let idx = self.shaders.len();
+        self.shaders.push(shader);
+        idx
     }
     pub fn execute(&mut self, cmd: GpuCommand) {
         match cmd {
@@ -222,6 +265,25 @@ impl SoftwareGpu {
             GpuCommand::Clear { rgba } => self.framebuffer.clear(rgba),
             GpuCommand::DrawRect { x, y, w, h, rgba } => {
                 self.framebuffer.fill_rect(x, y, w, h, rgba)
+            }
+            GpuCommand::DrawRectShader {
+                x,
+                y,
+                w,
+                h,
+                shader_index,
+            } => {
+                let Some(shader) = self.shaders.get(shader_index as usize).cloned() else {
+                    return;
+                };
+                match shader {
+                    ShaderIr::Solid { rgba } => self.framebuffer.fill_rect(x, y, w, h, rgba),
+                    ShaderIr::Textured { texture_index } => {
+                        if let Some(tex) = self.textures.get(texture_index).cloned() {
+                            self.framebuffer.blit_textured(x, y, w, h, &tex);
+                        }
+                    }
+                }
             }
             GpuCommand::Present => self.present_count += 1,
             GpuCommand::Fence { value } => self.completed_fence = value,
@@ -409,5 +471,47 @@ mod tests {
         let h = fb.fnv1a64();
         // Stabiler Golden-Hash (RGBA8 row-major, nearest sampling).
         assert_eq!(h, 0x7c56_f9d2_791a_09a5u64);
+    }
+
+    #[test]
+    fn golden_shader_ir_textured_and_solid() {
+        fn t3(opcode: u8, count: u16) -> u32 {
+            (1u32 << 30) | ((count as u32) << 16) | ((opcode as u32) << 8)
+        }
+        let mut gpu = SoftwareGpu::new(32, 32);
+        let tex_idx = gpu.push_texture(crate::framebuffer::Texture::checker(
+            8,
+            8,
+            [0xff, 0x40, 0x20, 0xff],
+            [0x20, 0x40, 0xff, 0xff],
+            2,
+        ));
+        let solid = gpu.push_shader(ShaderIr::Solid {
+            rgba: [0x00, 0xcc, 0x55, 0xff],
+        });
+        let textured = gpu.push_shader(ShaderIr::Textured {
+            texture_index: tex_idx,
+        });
+        let buf = [
+            t3(POC_OP_CLEAR, 1),
+            0xff10_1010u32,
+            t3(POC_OP_DRAW_RECT_SHADER, 5),
+            2,
+            2,
+            10,
+            10,
+            solid as u32,
+            t3(POC_OP_DRAW_RECT_SHADER, 5),
+            14,
+            10,
+            16,
+            16,
+            textured as u32,
+            t3(POC_OP_PRESENT, 0),
+        ];
+        assert_eq!(gpu.execute_buffer(&buf).unwrap(), 4);
+        let h = gpu.framebuffer.fnv1a64();
+        // Stabiler Golden-Hash (Solid + Textured Shader-IR, RGBA8).
+        assert_eq!(h, 0x17d4_25bc_8b4b_d5c5u64);
     }
 }

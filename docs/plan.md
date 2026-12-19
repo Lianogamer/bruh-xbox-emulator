@@ -129,7 +129,7 @@ Debug-/Fallback-Backend erhalten.
 **Phase 3 Rest (in 5 Kleinteile):**
 1. **[x] PM4/Command-Buffer Determinismus (POC):** Clear/Rect/Present ueber Software-GPU + Golden-Hash-Test (CI, ruh-gpu).
 2. **[x] Textur/Surface-Basis (POC):** RGBA8-Texturobjekt + nearest Sample/Blit-Pfad + Golden-Frame (`golden_textured_blit_frame_hash`).
-3. **[ ] Minimal-Shader-Stages (POC):** kleines internes IR/Shader-Interface (Solid/Textured) + Golden-Frame.
+3. **[x] Minimal-Shader-Stages (POC):** internes Shader-IR (`Solid`/`Textured`) + `DRAW_RECT_SHADER`-POC-Opcode + Golden-Frame (`golden_shader_ir_textured_and_solid`).
 4. **[ ] DXBC/IL-Eingabegrenze (POC):** minimaler Parser/Translator-Stub nach IR (dokumentiert, kein Voll-DXBC).
 5. **[ ] GPU-Homebrew-Demo + CI-Golden:** Demo rendert Shader+Textur-Bild deterministisch (Exit-Nachweis).
 
