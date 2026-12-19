@@ -141,6 +141,13 @@ fn to_syscall(op: SyscallOp) -> Syscall {
 /// - write OP auf 0xE0 löst Dispatch aus
 /// - read STATUS auf 0xE4 (0=ok, 1=error)
 /// - read OP auf 0xE0 liefert letztes Ergebnis (low u32)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyscallTraceEntry {
+    pub op: u32,
+    pub status: u32,
+    pub thread: u32,
+}
+
 #[derive(Debug)]
 pub struct SyscallDevice {
     pub kernel: KernelState,
@@ -150,6 +157,7 @@ pub struct SyscallDevice {
     pub last_result: u32,
     pub last_status: u32,
     pub last_error: Option<Error>,
+    pub trace: Vec<SyscallTraceEntry>,
 }
 
 impl SyscallDevice {
@@ -162,6 +170,14 @@ impl SyscallDevice {
             last_result: 0,
             last_status: 0,
             last_error: None,
+            trace: Vec::new(),
+        }
+    }
+
+    fn push_trace(&mut self, op: u32, status: u32) {
+        if self.trace.len() < 4096 {
+            let thread = self.kernel.current_thread.map(|h| h.0).unwrap_or(0);
+            self.trace.push(SyscallTraceEntry { op, status, thread });
         }
     }
 
@@ -191,27 +207,33 @@ impl IoDevice for SyscallDevice {
                 self.arg2 = value;
                 Ok(BusResult::Handled(0))
             }
-            SYSCALL_PORT_OP => match self.dispatch(value) {
-                Ok(r) => {
-                    self.last_result = r.value as u32;
-                    self.last_status = 0;
-                    self.last_error = None;
-                    Ok(BusResult::Handled(0))
+            SYSCALL_PORT_OP => {
+                let res = self.dispatch(value);
+                match res {
+                    Ok(r) => {
+                        self.last_result = r.value as u32;
+                        self.last_status = 0;
+                        self.last_error = None;
+                        self.push_trace(value, 0);
+                        Ok(BusResult::Handled(0))
+                    }
+                    Err(e) => {
+                        self.last_result = 0xffff_ffff;
+                        self.last_status = match &e {
+                            bruh_core::Error::InvalidHandle => 2,
+                            bruh_core::Error::WrongObjectType => 3,
+                            bruh_core::Error::OutOfBounds { .. } => 4,
+                            bruh_core::Error::Unsupported(_) => 5,
+                            bruh_core::Error::KeyRequired(_) => 6,
+                            _ => 1,
+                        };
+                        let status = self.last_status;
+                        self.last_error = Some(e);
+                        self.push_trace(value, status);
+                        Ok(BusResult::Handled(0))
+                    }
                 }
-                Err(e) => {
-                    self.last_result = 0xffff_ffff;
-                    self.last_status = match &e {
-                        bruh_core::Error::InvalidHandle => 2,
-                        bruh_core::Error::WrongObjectType => 3,
-                        bruh_core::Error::OutOfBounds { .. } => 4,
-                        bruh_core::Error::Unsupported(_) => 5,
-                        bruh_core::Error::KeyRequired(_) => 6,
-                        _ => 1,
-                    };
-                    self.last_error = Some(e);
-                    Ok(BusResult::Handled(0))
-                }
-            },
+            }
             SYSCALL_PORT_STATUS => Ok(BusResult::Unhandled),
             _ => Ok(BusResult::Unhandled),
         }
@@ -295,5 +317,26 @@ mod tests {
             .unwrap();
         assert_eq!(dev.last_status, 0);
         assert_eq!(dev.last_result, 5); // VfsMount
+    }
+
+    #[test]
+    fn trace_records_op_status_and_thread() {
+        let mut kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+        let t = kernel
+            .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+            .unwrap()
+            .value as u32;
+        kernel
+            .dispatch(Syscall::SetCurrentThread, &[t as u64])
+            .unwrap();
+        let mut dev = SyscallDevice::new(kernel);
+        dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+        dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetAbiVersion as u32)
+            .unwrap();
+        assert_eq!(dev.last_status, 0);
+        assert_eq!(dev.trace.len(), 1);
+        assert_eq!(dev.trace[0].op, SyscallOp::GetAbiVersion as u32);
+        assert_eq!(dev.trace[0].status, 0);
+        assert_eq!(dev.trace[0].thread, t);
     }
 }

@@ -15,7 +15,7 @@ pub mod syscall;
 use bruh_core::{Error, Result};
 
 pub use bruh_core::{GuestPhys, GuestVirt};
-pub use device::{SyscallDevice, SyscallOp};
+pub use device::{SyscallDevice, SyscallOp, SyscallTraceEntry};
 pub use heap::GuestHeap;
 pub use memory::{GuestMemoryManager, MemoryProtect, MemoryRegion};
 pub use object::{

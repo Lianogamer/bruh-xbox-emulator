@@ -180,7 +180,7 @@ Golden-Frame-Vergleich im CI.
 **Nächster 5er-Block (Loader/Kernel-POC, in Arbeit):**
 1. **[x] PE-Relocation-POC:** HIGHLOW/DIR64 Base-Relocs (bounded) + `relocate_xex2_poc_image` + Test; xex-homebrew-poc wendet Relocs an.
 2. **[x] Import-Thunk-Tabelle als Stub-Log/Dispatch-Metadaten:** `build_import_thunk_stub_table` (Name/Status/synthetische Stub-Adresse, deterministisch) + Test; kein Link/Patch.
-3. **[ ] Syscall/Kernel-Dispatch-Tracing pro Thread-ID:** Trace-Events mit current_thread-Handle.
+3. **[x] Syscall/Kernel-Dispatch-Tracing pro Thread-ID:** `SyscallDevice` loggt bounded Trace (op/status/current_thread) + Test.
 4. **[ ] XEX2+Mount+FileRead+XAM in einem Gast-Demo-Flow:** kombinierter POC-Gast.
 5. **[ ] Golden für PE-mapped XEX2 + VFS + XAM:** kombinierter WHPX-Golden.
 
