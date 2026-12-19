@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use bruh_core::{Error, Result};
 
+pub mod block;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageFormat {
     Xex,
