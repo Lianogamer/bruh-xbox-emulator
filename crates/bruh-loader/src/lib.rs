@@ -442,6 +442,38 @@ pub struct MountPlan {
     pub notes: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportStubResolution {
+    pub name: String,
+    pub status: &'static str,
+    pub note: &'static str,
+}
+
+pub fn resolve_import_stubs(imports: &[String]) -> Vec<ImportStubResolution> {
+    imports
+        .iter()
+        .map(|name| {
+            let lower = name.to_ascii_lowercase();
+            let (status, note) = if lower.contains("xboxkrnl") {
+                ("stub", "kernel import stub (kein echtes XboxOS)")
+            } else if lower.contains("xam") {
+                ("stub", "xam import stub (kein echtes XAM)")
+            } else if lower.contains("xbdm") {
+                ("stub", "debug monitor stub")
+            } else if lower.contains("xapi") {
+                ("stub", "xapi stub")
+            } else {
+                ("unknown", "kein Stub bekannt")
+            };
+            ImportStubResolution {
+                name: name.clone(),
+                status,
+                note,
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BootPlan {
     pub format: Option<PackageFormat>,
@@ -454,6 +486,12 @@ pub struct BootPlan {
     pub mount_plan: MountPlan,
     pub blockers: Vec<String>,
     pub notes: Vec<String>,
+}
+
+impl BootPlan {
+    pub fn import_stub_resolutions(&self) -> Vec<ImportStubResolution> {
+        resolve_import_stubs(&self.imports)
+    }
 }
 
 fn _read_u16_be(b: &[u8], off: usize) -> Option<u16> {
@@ -1883,5 +1921,20 @@ mod tests {
         assert_eq!(img.entry, 0x0040_1000);
         assert!(img.image.len() >= 0x1000 + payload.len());
         assert_eq!(&img.image[0x1000..0x1000 + payload.len()], payload);
+    }
+
+    #[test]
+    fn resolve_import_stubs_classifies_known_and_unknown() {
+        let imports = vec![
+            "xboxkrnl.exe".to_string(),
+            "xam.xex".to_string(),
+            "custom.dll".to_string(),
+        ];
+        let res = resolve_import_stubs(&imports);
+        assert_eq!(res.len(), 3);
+        assert_eq!(res[0].status, "stub");
+        assert_eq!(res[1].status, "stub");
+        assert_eq!(res[2].status, "unknown");
+        assert!(res[0].name.contains("xboxkrnl"));
     }
 }
