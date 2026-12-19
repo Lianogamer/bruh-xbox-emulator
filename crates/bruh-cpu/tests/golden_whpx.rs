@@ -975,3 +975,161 @@ fn golden_xex2_phase5_demo_end_to_end() {
         vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0]
     );
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_vfs_read_end_to_end() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::syscall::MountFileInfo;
+    use bruh_hv::{GuestVirt, KernelState, MountInfo, SyscallDevice, VfsMountObject};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let tmp_dir = std::env::temp_dir().join("bruh_xex2_vfs_read_demo");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp = tmp_dir.join("hello.txt");
+    std::fs::write(&tmp, b"hello").unwrap();
+
+    let payload = WhpxGuestMode::Flat32VfsReadDemo.payload_bytes();
+    let image_base: u32 = 0x0010_0000;
+    let entry_offset: u32 = 0x200;
+    let xex = bruh_loader::make_synthetic_unencrypted_xex2_poc(&payload, image_base, entry_offset);
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &img.image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let mi = MountInfo {
+        kind: "host-dir".into(),
+        source: tmp_dir.to_string_lossy().into_owned(),
+        target: "/host".into(),
+        read_only: true,
+        requires_key: false,
+    };
+    k.mounts.push(mi.clone());
+    let h = k
+        .objects
+        .insert(bruh_hv::KernelObject::VfsMount(VfsMountObject {
+            kind: mi.kind,
+            source: mi.source,
+            target: mi.target,
+            read_only: mi.read_only,
+            requires_key: mi.requires_key,
+        }));
+    k.mount_handles.push(h);
+    k.mount_files.push(vec![MountFileInfo {
+        name: "hello.txt".into(),
+        host_path: tmp.to_string_lossy().into_owned(),
+        size: 5,
+    }]);
+
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(40_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // openmount=0, getcount=0,1, openfile=0, stat=0,5, read(4 bytes)= (0,'h',0,'e',0,'l',0,'l'), close=0
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 0, 1, 0, 0, 5, 0, b'h', 0, b'e', 0, b'l', 0, b'l', 0]
+    );
+}
+
+fn make_min_pe32_x64(image_base: u32, entry_rva: u32, text_bytes: &[u8]) -> Vec<u8> {
+    let mut pe = vec![0u8; 0x400];
+    pe[0..4].copy_from_slice(b"PE\0\0");
+    pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+    pe[6..8].copy_from_slice(&1u16.to_le_bytes());
+    pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+    pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+    let opt = 24;
+    pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+    pe[opt + 16..opt + 20].copy_from_slice(&entry_rva.to_le_bytes());
+    pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+    pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[opt + 56..opt + 60].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes());
+    let sh = opt + 224;
+    pe[sh..sh + 8].copy_from_slice(b".text\0\0\0");
+    pe[sh + 8..sh + 12].copy_from_slice(&(text_bytes.len() as u32).to_le_bytes());
+    pe[sh + 12..sh + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes());
+    let dst = 0x200usize;
+    pe[dst..dst + text_bytes.len()].copy_from_slice(text_bytes);
+    pe
+}
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_plain_pe_import_stub_end_to_end() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::{GuestVirt, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // PE-ähnlicher XEX2: plain PE section mapped, entry in .text.
+    let payload: &[u8] = &[
+        0xB0, b'P', 0xE6, 0xE9, 0xB0, b'E', 0xE6, 0xE9, 0xB0, b'!', 0xE6, 0xE9, 0xB0, b'\n', 0xE6,
+        0xE9, 0xF4,
+    ];
+    let pe = make_min_pe32_x64(0x0040_0000, 0x1000, payload);
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; pe_off as usize + pe.len()];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes()); // pe_data_offset
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+    xex[0x14..0x18].copy_from_slice(&2u32.to_be_bytes()); // optional_header_count
+    let k1 = (0x0101u32 << 8) | 0x01; // entry_point
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    let k2 = (0x0102u32 << 8) | 0x01; // image_base
+    xex[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+    xex[0x24..0x28].copy_from_slice(&0x0040_0000u32.to_be_bytes());
+    xex[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+    xex[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+    xex[pe_off as usize..].copy_from_slice(&pe);
+
+    // import-stub resolver skeleton (deterministic)
+    let stubs =
+        bruh_loader::resolve_import_stubs(&["xboxkrnl.exe".to_string(), "custom.dll".to_string()]);
+    assert_eq!(stubs[0].status, "stub");
+    assert_eq!(stubs[1].status, "unknown");
+
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &img.image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    assert_eq!(debugcon.borrow().bytes, b"PE!\n".to_vec());
+}

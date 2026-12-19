@@ -107,6 +107,8 @@ pub enum WhpxGuestMode {
     Flat32SchedDemo,
     /// VFS-Listing/Open-by-index Demo.
     Flat32VfsListDemo,
+    /// VFS Read Demo (OpenMount/OpenMountFile/ReadFile).
+    Flat32VfsReadDemo,
 }
 
 impl WhpxGuestMode {
@@ -139,6 +141,7 @@ impl WhpxGuestMode {
             Self::Flat32Phase5Demo => GuestMode::Flat32Phase5Demo,
             Self::Flat32SchedDemo => GuestMode::Flat32SchedDemo,
             Self::Flat32VfsListDemo => GuestMode::Flat32VfsListDemo,
+            Self::Flat32VfsReadDemo => GuestMode::Flat32VfsReadDemo,
         }
     }
 }

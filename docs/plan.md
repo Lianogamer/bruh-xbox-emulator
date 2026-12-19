@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC + Real-Exit-Block (POC) abgeschlossen** (Scheduler/Memory/VFS/XAM-Syscalls + XEX2-POC-End-to-End-Golden; reales Exit-Kriterium bleibt offen).
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC abgeschlossen (synthetischer unverschluesselter Homebrew-XEX2-Pfad auf WHPX)**. **Phase 5 POC + Real-Exit-Block (POC) abgeschlossen**. **Phase 6-Vorbereitung (Loader/Kernel-POC) 5/5 abgeschlossen** (PE-Section-Mapping, Import-Stub-Resolver, Suspend/Resume, VFS-Read-XEX2-Golden, PE-End-to-End); reales Exit-Kriterium bleibt offen.
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -174,8 +174,8 @@ Golden-Frame-Vergleich im CI.
 1. **[x] XEX2-PE/Section-Mapping (POC):** `load_unencrypted_xex2_poc` mappt plain-PE-Sections (unverschluesselt, bounded, raw_ptr relativ zu PE-Start) + Test.
 2. **[x] Import-Stub-Tabelle/Resolver-Skelett:** `resolve_import_stubs`/`BootPlan::import_stub_resolutions` (xboxkrnl/xam/xbdm/xapi=stub, sonst unknown) + Test.
 3. **[x] Thread-Kontext-Metadaten + Suspend/Resume:** `SuspendThread`/`ResumeThread` (Ops 34/35) + Dispatch/Ready-Queue-Konsistenz, Test; kein echter CPU-Register-Switch.
-4. **[ ] VFS Read-Golden über XEX2-geladenen Gast:** synthetischer XEX2-POC liest gemountete Host-Datei via Syscalls.
-5. **[ ] End-to-End:** unverschlüsseltes Homebrew-XEX2 (synthetisch, PE-ähnlicher) lädt/mappt/import-stubt/startet bis Debugcon.
+4. **[x] VFS Read-Golden über XEX2-geladenen Gast:** `golden_xex2_vfs_read_end_to_end` (synthetischer XEX2-POC liest gemountete Host-Datei via Syscalls).
+5. **[x] End-to-End:** `golden_xex2_plain_pe_import_stub_end_to_end` (plain-PE XEX2 mapped + import-stub resolver + Start bis Debugcon).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
