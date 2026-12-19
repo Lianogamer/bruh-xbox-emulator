@@ -160,7 +160,7 @@ Golden-Frame-Vergleich im CI.
 1. **[x] Scheduler-POC:** deterministische Ready/Blocked/Exited-Queue + `sched_enqueue/yield/block/unblock/select_next` (kein echter CPU-Kontextswitch), Tests.
 2. **[x] Memory-Manager-POC:** `GuestMemoryManager` (Regionen, Seitengroesse, Protect/Query, Overlap-Checks) + Tests.
 3. **[x] VFS/Device-Surface POC:** `GetFileStat` (size+read-only) ergaenzt vorhandene Open/Read/Close/List(GetMountFileCount/GetMountFileInfo), Host-Backend read-only.
-4. **[ ] XAM-aehnliche Service-Stubs:** kleine deterministische Service-Tabelle (Version/User/Profile/TitleId-Stubs), keine echten Xbox-Live-Services.
+4. **[x] XAM-aehnliche Service-Stubs:** `GetXamInfo` (Version/TitleId/User/Profile/Online/Input Stubs), deterministisch, keine echten Xbox-Live-Services.
 5. **[ ] Integrationsdemo + Golden:** ein Gastfluss nutzt Scheduler/Memory/VFS/Service-Stubs + Threads/Events/Alloc deterministisch (WHPX-Golden).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

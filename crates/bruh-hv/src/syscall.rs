@@ -67,6 +67,8 @@ pub enum Syscall {
     Yield,
     /// (file_handle) -> file size bytes
     GetFileStat,
+    /// (field) -> deterministic XAM/service stub value
+    GetXamInfo,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -621,6 +623,19 @@ impl KernelState {
                 let size32 = file.size.min(u32::MAX as u64);
                 let ro = if file.read_only { 1u64 << 32 } else { 0 };
                 Ok(SyscallResult::ok(size32 | ro))
+            }
+            Syscall::GetXamInfo => {
+                let field = *args.first().unwrap_or(&0);
+                let v = match field {
+                    0 => KERNEL_ABI_VERSION, // runtime version
+                    1 => 0x4252_5548,        // title id stub 'BRUH'
+                    2 => 0x0000_0001,        // local user id stub
+                    3 => 0,                  // profile flags stub
+                    4 => 0,                  // online state: offline
+                    5 => 1,                  // input devices available (stub)
+                    _ => return Err(Error::Unsupported("unknown xam info field")),
+                };
+                Ok(SyscallResult::ok(v))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1267,4 +1282,21 @@ fn get_file_stat_returns_size_and_readonly() {
         .value;
     assert_eq!(v & 0xffff_ffff, 42);
     assert_eq!(v >> 32, 1);
+}
+
+#[test]
+fn xam_info_stub_returns_deterministic_values() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    assert_eq!(
+        k.dispatch(Syscall::GetXamInfo, &[0]).unwrap().value,
+        KERNEL_ABI_VERSION
+    );
+    assert_eq!(
+        k.dispatch(Syscall::GetXamInfo, &[1]).unwrap().value,
+        0x4252_5548
+    );
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[2]).unwrap().value, 1);
+    assert_eq!(k.dispatch(Syscall::GetXamInfo, &[4]).unwrap().value, 0);
+    let err = k.dispatch(Syscall::GetXamInfo, &[99]).unwrap_err();
+    assert_eq!(err, Error::Unsupported("unknown xam info field"));
 }

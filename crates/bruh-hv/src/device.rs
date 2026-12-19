@@ -40,6 +40,7 @@ pub enum SyscallOp {
     GetCurrentThread = 25,
     Yield = 26,
     GetFileStat = 27,
+    GetXamInfo = 28,
 }
 
 impl SyscallOp {
@@ -73,6 +74,7 @@ impl SyscallOp {
             25 => Self::GetCurrentThread,
             26 => Self::Yield,
             27 => Self::GetFileStat,
+            28 => Self::GetXamInfo,
             _ => return None,
         })
     }
@@ -108,6 +110,7 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::GetCurrentThread => Syscall::GetCurrentThread,
         SyscallOp::Yield => Syscall::Yield,
         SyscallOp::GetFileStat => Syscall::GetFileStat,
+        SyscallOp::GetXamInfo => Syscall::GetXamInfo,
     }
 }
 
