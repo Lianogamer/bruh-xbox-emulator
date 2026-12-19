@@ -137,14 +137,16 @@ Debug-/Fallback-Backend erhalten.
 Golden-Frame-Vergleich im CI.
 
 **Vorarbeit vorhanden:** ruh-gpu hat RGBA8-Framebuffer, PPM-Dump, Scanout, PM4-Parser/Ring/Software-GPU-POC, Present-MMIO-Registerlayout, Golden-Hash-Tests.
-### Phase 4 — Devices, Input, Audio, Storage (2–4 Monate)
-- USB-Controller + HID: Xbox-One-Controller (kabelgebunden zuerst, Wireless später).
-- Audio-DSP + XAudio-ähnliche APIs, WASAPI/PipeWire-Ausgabe.
-- SATA/SSD-/HDD-Image, File-System-Layer des Game-OS.
-- Network-Device (Loopback/Host-NAT), Timing-Modell.
+### Phase 4 - Dateisysteme & echter Loader (4-8 Monate)
 
-**Exit:** Homebrew reagiert auf Controller, spielt Ton, lädt Daten von Image — alles in einem Lauf.
+**Phase 4 Rest (in 5 Kleinteile):**
+1. **[x] XEX2-Index haerten (POC):** Bounds/Count-Limits + Security/Optional-Header-Warnungen + synthetische Tests (ohne Keys).
+2. **[ ] XVD-Container-Index (read-only):** Header/Magic/Version/Region-Metadaten sicher parsen, keine Entschluesselung/Keys, synthetische Fixtures.
+3. **[ ] Block-Device/VFS-Basis:** read-only Block-Device-Trait + Host-File-Backend + Bounds-Checks/Tests.
+4. **[ ] XEX2-Bootplan/Imports-Grenze:** Import/Library-Namen nur als Metadaten/Stub extrahieren (bounded), keine Signatur-Umgehung/keine Keys.
+5. **[ ] Phase-4 Exit-Pack (POC):** inspect/Trace zeigt XEX/XVD-Metadaten reproduzierbar; Docs/Plan/Tests; Exit-Nachweis ohne kommerzielle Inhalte.
 
+**Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
 ### Phase 5 — Echte Titel (6–18 Monate)
 - Package-Loader mit **nutzerbereitgestellten** Keys; XEX/XVC verarbeiten.
 - Compatibility-Matrix: 5 einfache Titel → 25 → 100, mit Severity-Klassifikation.

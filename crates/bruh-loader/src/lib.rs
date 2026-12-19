@@ -390,6 +390,7 @@ pub struct XexIndex {
     pub security: Option<XexSecurityInfo>,
     pub optional_headers: Vec<XexOptionalHeaderEntry>,
     pub notes: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -494,6 +495,14 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
     });
 
     let so = security_offset as usize;
+    if security_offset == 0 {
+        idx.warnings.push("security_offset ist 0".into());
+    } else if so < 0x18 || so.saturating_add(0x108) > bytes.len() {
+        idx.warnings.push(format!(
+            "SecurityInfo ausserhalb des Buffers (offset=0x{security_offset:x}, len=0x{:x})",
+            bytes.len()
+        ));
+    }
     let sec = XexSecurityInfo {
         header_size: read_u32_be(bytes, so),
         image_size: read_u32_be(bytes, so + 0x04),
@@ -502,12 +511,38 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
     };
     if sec.header_size.is_none() || sec.image_size.is_none() {
         idx.notes
-            .push("SecurityInfo unvollständig (mehr Headerbytes nötig)".into());
+            .push("SecurityInfo unvollstaendig (mehr Headerbytes noetig)".into());
+    }
+    if let (Some(hs), Some(isz)) = (sec.header_size, sec.image_size) {
+        if hs as usize > bytes.len() {
+            idx.warnings
+                .push(format!("header_size groesser als Datei (0x{hs:x})"));
+        }
+        if isz < hs {
+            idx.warnings
+                .push(format!("image_size < header_size (0x{isz:x} < 0x{hs:x})"));
+        }
     }
     idx.security = Some(sec);
 
-    let mut dir_off = 0x18usize;
-    for _ in 0..optional_header_count {
+    const MAX_OPTIONAL_HEADERS: u32 = 4096;
+    if optional_header_count > MAX_OPTIONAL_HEADERS {
+        idx.warnings.push(format!(
+            "optional_header_count zu gross ({optional_header_count}), begrenzt auf {MAX_OPTIONAL_HEADERS}"
+        ));
+    }
+    let max_count = optional_header_count.min(MAX_OPTIONAL_HEADERS);
+    let dir_start = 0x18usize;
+    let dir_end = dir_start.saturating_add((max_count as usize).saturating_mul(8));
+    if dir_end > bytes.len() {
+        idx.warnings.push(format!(
+            "Optional-Header-Verzeichnis abgeschnitten (need_end=0x{dir_end:x}, len=0x{:x})",
+            bytes.len()
+        ));
+    }
+
+    let mut dir_off = dir_start;
+    for _ in 0..max_count {
         let key_raw = match read_u32_be(bytes, dir_off) {
             Some(v) => v,
             None => {
@@ -527,7 +562,18 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
         } else {
             // many entries store an offset to a data block; first u32 often is size (best-effort)
             let off = value_u32 as usize;
-            if let Some(sz) = read_u32_be(bytes, off) {
+            if off >= bytes.len() {
+                idx.warnings.push(format!(
+                    "optional header id=0x{id:04x} zeigt ausserhalb (off=0x{value_u32:x})"
+                ));
+                annotation.push_str(&format!(", ptr_out_of_bounds=0x{value_u32:x}"));
+            } else if let Some(sz) = read_u32_be(bytes, off) {
+                let end = off.saturating_add(sz as usize);
+                if end > bytes.len() {
+                    idx.warnings.push(format!(
+                        "optional header id=0x{id:04x} data_size ausserhalb (off=0x{off:x}, size=0x{sz:x})"
+                    ));
+                }
                 annotation.push_str(&format!(", data@0x{value_u32:x}, data_size=0x{sz:x}"));
             } else {
                 annotation.push_str(&format!(", ptr_or_value=0x{value_u32:x}"));
@@ -542,11 +588,11 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
         });
         dir_off += 8;
     }
-    idx.notes
-        .push("Best-effort XEX-Index: nur Strukturfelder, keine Entschlüsselung/keine Keys".into());
+    idx.notes.push(
+        "Best-effort XEX-Index: nur Strukturfelder, keine Entschluesselung/keine Keys".into(),
+    );
     Ok(idx)
 }
-
 pub fn parse_xvc_index(bytes: &[u8]) -> Result<XvcIndex> {
     let magic = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok());
     let mut idx = XvcIndex {
@@ -1180,5 +1226,56 @@ mod tests {
         assert_eq!(events[0].status, "configured-but-unreadable");
         assert_eq!(events[0].path_redacted, "<redacted>/xex.key");
         assert_eq!(events[1].status, "missing");
+    }
+
+    #[test]
+    fn xex2_index_haertet_bounds_und_zaehlt_warnungen() {
+        let mut buf = vec![0u8; 0x60];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x40u32.to_be_bytes()); // security_offset
+        buf[0x14..0x18].copy_from_slice(&3u32.to_be_bytes()); // opt count
+        // entry 1: kind=1 value
+        let k1 = (0x0101u32 << 8) | 0x01;
+        buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0x1111u32.to_be_bytes());
+        // entry 2: data pointer out of bounds
+        let k2 = (0x0103u32 << 8) | 0x00;
+        buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        buf[0x24..0x28].copy_from_slice(&0xFFFFu32.to_be_bytes());
+        // entry 3: truncated (declared but dir cut by file? here fits)
+        let k3 = (0x00FFu32 << 8) | 0x01;
+        buf[0x28..0x2C].copy_from_slice(&k3.to_be_bytes());
+        buf[0x2C..0x30].copy_from_slice(&0x2222u32.to_be_bytes());
+        // security info
+        buf[0x40..0x44].copy_from_slice(&0x100u32.to_be_bytes()); // header_size
+        buf[0x44..0x48].copy_from_slice(&0x80u32.to_be_bytes()); // image_size < header_size => warning
+
+        let idx = parse_xex2_index(&buf).unwrap();
+        assert_eq!(idx.optional_headers.len(), 3);
+        assert!(
+            idx.warnings
+                .iter()
+                .any(|w| w.contains("image_size < header_size"))
+        );
+        assert!(
+            idx.warnings
+                .iter()
+                .any(|w| w.contains("optional header id=0x0103 zeigt ausserhalb"))
+        );
+    }
+
+    #[test]
+    fn xex2_index_begrenzt_absurde_optional_count() {
+        let mut buf = vec![0u8; 0x40];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x30u32.to_be_bytes());
+        buf[0x14..0x18].copy_from_slice(&5000u32.to_be_bytes()); // absurd
+        let idx = parse_xex2_index(&buf).unwrap();
+        assert!(
+            idx.warnings
+                .iter()
+                .any(|w| w.contains("optional_header_count zu gross"))
+        );
+        assert!(idx.optional_headers.len() <= 4096);
     }
 }
