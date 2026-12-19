@@ -36,6 +36,8 @@ pub struct ThreadObject {
     pub stack: GuestVirt,
     pub suspended: bool,
     pub exited: Option<u32>,
+    /// POC: kooperatives Scheduling-Signal (kein echter CPU-Kontextwechsel).
+    pub running: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

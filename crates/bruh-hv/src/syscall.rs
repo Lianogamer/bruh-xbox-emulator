@@ -57,6 +57,12 @@ pub enum Syscall {
     ReadFile,
     /// (handle, field) -> generic object info (0=kind,1=type-specific)
     GetObjectInfo,
+    /// (handle) -> 0 (setzt aktuellen Thread-Kontext, POC)
+    SetCurrentThread,
+    /// () -> current thread handle (0 wenn keiner)
+    GetCurrentThread,
+    /// () -> 0 (kooperativer Yield, POC)
+    Yield,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -110,6 +116,7 @@ pub struct KernelState {
     pub mounts: Vec<MountInfo>,
     pub mount_handles: Vec<crate::object::Handle>,
     pub mount_files: Vec<Vec<MountFileInfo>>, // parallel zu mounts
+    pub current_thread: Option<Handle>,
 }
 
 impl KernelState {
@@ -123,6 +130,7 @@ impl KernelState {
             mounts: Vec::new(),
             mount_handles: Vec::new(),
             mount_files: Vec::new(),
+            current_thread: None,
         })
     }
 
@@ -166,6 +174,7 @@ impl KernelState {
                     stack,
                     suspended: false,
                     exited: None,
+                    running: false,
                 }));
                 Ok(SyscallResult::ok(h.0 as u64))
             }
@@ -273,8 +282,46 @@ impl KernelState {
             Syscall::ExitThread => {
                 let code = *args.first().unwrap_or(&0) as u32;
                 self.last_exit_code = Some(code);
+                if let Some(h) = self.current_thread {
+                    if let Ok(obj) = self.objects.get_mut(h) {
+                        if let Ok(t) = obj.as_thread_mut() {
+                            t.exited = Some(code);
+                            t.running = false;
+                        }
+                    }
+                }
                 Ok(SyscallResult::ok(0))
             }
+            Syscall::SetCurrentThread => {
+                let h = Handle(
+                    *args
+                        .first()
+                        .ok_or(Error::Unsupported("SetCurrentThread: handle fehlt"))?
+                        as u32,
+                );
+                let t = self.objects.get_mut(h)?.as_thread_mut()?;
+                if t.exited.is_some() {
+                    return Err(Error::Unsupported("thread already exited"));
+                }
+                if let Some(old) = self.current_thread {
+                    if old != h {
+                        if let Ok(obj) = self.objects.get_mut(old) {
+                            if let Ok(old_t) = obj.as_thread_mut() {
+                                old_t.running = false;
+                            }
+                        }
+                    }
+                }
+                let t = self.objects.get_mut(h)?.as_thread_mut()?;
+                t.running = true;
+                t.suspended = false;
+                self.current_thread = Some(h);
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::GetCurrentThread => Ok(SyscallResult::ok(
+                self.current_thread.map(|h| h.0 as u64).unwrap_or(0),
+            )),
+            Syscall::Yield => Ok(SyscallResult::ok(0)),
             Syscall::GetBootInfo => {
                 let field = *args.first().unwrap_or(&0);
                 let v = match field {
@@ -522,6 +569,13 @@ impl KernelState {
                         2 => t.exited.unwrap_or(u32::MAX) as u64,
                         3 => {
                             if t.suspended {
+                                1
+                            } else {
+                                0
+                            }
+                        }
+                        4 => {
+                            if t.running {
                                 1
                             } else {
                                 0
@@ -1020,4 +1074,42 @@ mod tests {
         assert_eq!(r.value, 0);
         assert_eq!(k.last_exit_code, Some(0x2A));
     }
+}
+
+#[test]
+fn current_thread_yield_und_exit_markiert_thread() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t = k
+        .dispatch(Syscall::CreateThread, &[0x1111, 0x8000])
+        .unwrap()
+        .value as u32;
+    assert_eq!(k.dispatch(Syscall::GetCurrentThread, &[]).unwrap().value, 0);
+    k.dispatch(Syscall::SetCurrentThread, &[t as u64]).unwrap();
+    assert_eq!(
+        k.dispatch(Syscall::GetCurrentThread, &[]).unwrap().value,
+        t as u64
+    );
+    assert_eq!(k.dispatch(Syscall::Yield, &[]).unwrap().value, 0);
+    assert_eq!(
+        k.dispatch(Syscall::GetObjectInfo, &[t as u64, 4])
+            .unwrap()
+            .value,
+        1
+    ); // running
+    k.dispatch(Syscall::ExitThread, &[7]).unwrap();
+    let th = k.objects.get(Handle(t)).unwrap().as_thread().unwrap();
+    assert_eq!(th.exited, Some(7));
+    assert!(!th.running);
+    assert_eq!(
+        k.dispatch(Syscall::GetObjectInfo, &[t as u64, 1])
+            .unwrap()
+            .value,
+        1
+    );
+    assert_eq!(
+        k.dispatch(Syscall::GetObjectInfo, &[t as u64, 2])
+            .unwrap()
+            .value,
+        7
+    );
 }

@@ -36,6 +36,9 @@ pub enum SyscallOp {
     OpenMountFile = 21,
     ReadFile = 22,
     GetObjectInfo = 23,
+    SetCurrentThread = 24,
+    GetCurrentThread = 25,
+    Yield = 26,
 }
 
 impl SyscallOp {
@@ -65,6 +68,9 @@ impl SyscallOp {
             21 => Self::OpenMountFile,
             22 => Self::ReadFile,
             23 => Self::GetObjectInfo,
+            24 => Self::SetCurrentThread,
+            25 => Self::GetCurrentThread,
+            26 => Self::Yield,
             _ => return None,
         })
     }
@@ -96,6 +102,9 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::OpenMountFile => Syscall::OpenMountFile,
         SyscallOp::ReadFile => Syscall::ReadFile,
         SyscallOp::GetObjectInfo => Syscall::GetObjectInfo,
+        SyscallOp::SetCurrentThread => Syscall::SetCurrentThread,
+        SyscallOp::GetCurrentThread => Syscall::GetCurrentThread,
+        SyscallOp::Yield => Syscall::Yield,
     }
 }
 

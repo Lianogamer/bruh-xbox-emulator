@@ -1092,6 +1092,7 @@ fn run_boot_raw(path: &str, trace_out: Option<&str>, report_out: Option<&str>) {
                     stack: bruh_core::GuestVirt(0x8000),
                     suspended: false,
                     exited: None,
+                    running: true,
                 }));
         let mount_handles = dev.kernel.mount_handles.len();
         println!(
