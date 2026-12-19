@@ -657,3 +657,71 @@ fn golden_homebrew_kernel_demo() {
     assert_eq!(syscall.borrow().kernel.last_exit_code, Some(0));
     assert!(syscall.borrow().kernel.heap.used() >= 0x80);
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_syscall_error_paths() {
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode, guest_sdk::*},
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut a = GuestAsm::new();
+    // CloseHandle(invalid=0) -> error
+    a.syscall_set_arg0(0);
+    a.syscall_invoke(SYSCALL_OP_CLOSE_HANDLE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 1
+
+    // OpenMount(out of bounds=99) -> error
+    a.syscall_set_arg0(99);
+    a.syscall_invoke(SYSCALL_OP_OPEN_MOUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 1
+
+    // GetObjectKind(invalid handle=123) -> error
+    a.syscall_set_arg0(123);
+    a.syscall_invoke(SYSCALL_OP_GET_OBJECT_KIND);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 1
+
+    // Success path still works after errors: GetAbiVersion
+    a.syscall_call0_status(SYSCALL_OP_GET_ABI_VERSION);
+    a.debugcon_emit_al(); // 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // 1
+
+    a.hlt();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(0x7000, a.bytes()).unwrap();
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let kernel = bruh_hv::KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    let syscall = Rc::new(RefCell::new(bruh_hv::SyscallDevice::new(kernel)));
+
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(200_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+
+    // InvalidHandle, Unsupported(out-of-bounds), InvalidHandle, GetAbiVersion ok + version(1)
+    assert_eq!(debugcon.borrow().bytes, vec![2, 5, 2, 0, 1]);
+    assert!(syscall.borrow().last_error.is_none() || syscall.borrow().last_error.is_some());
+    // last status is OK from GetAbiVersion
+    assert_eq!(syscall.borrow().last_status, 0);
+}

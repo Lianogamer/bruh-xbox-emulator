@@ -121,7 +121,7 @@ Debug-/Fallback-Backend erhalten.
 - MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - HV/Syscall-Grundlagen vorhanden (`bruh-hv`: object/heap/syscall/device, VFS-Mount-Syscalls/BootInfo-Pfad im neuen Stand).
 - KVM-Backend-Skeleton (`bruh-cpu::kvm`, compile-gated) als zweiter Backend-Pfad angelegt.
-- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`, `golden_homebrew_kernel_demo`.
+- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`, `golden_homebrew_kernel_demo`, `golden_syscall_error_paths`.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`, `boot-run`/Report-Pfade (neuer Stand).
 
 ### Phase 3 — Erste Grafik (3–6 Monate)
@@ -222,7 +222,8 @@ Golden-Frame-Vergleich im CI.
 
 1. **[x] Integrierter Homebrew-Kernel-Demo (POC):** Ein Gast nutzt Alloc + Thread + Event + MountFile-Read + Close + ExitThread in einem Lauf.
    - Nachweis: `golden_homebrew_kernel_demo` (WHPX) + Guest `homebrew-kernel-demo`.
-2. **[ ] ABI/Syscall-Haertung fuer Demo:** Rueckgabecodes/Fehlerpfade/Objektinfo-Felder konsistent dokumentieren (`docs/abi.md`) und mit Goldens absichern.
+2. **[~] ABI/Syscall-Haertung fuer Demo:** Rueckgabecodes/Fehlerpfade/Objektinfo-Felder konsistent dokumentieren (`docs/abi.md`) und mit Goldens absichern.
+   - Teilfortschritt: Syscall-Statuscodes dokumentiert + `golden_syscall_error_paths` (WHPX).
 3. **[ ] Minimaler Thread-/Wait-Fortschritt:** kooperatives POC-Modell (Runnable/Blocked/Exit-Zustand, Yield/Wait-Semantik) fuer "Threads nutzen" ueber Objektmetadaten hinaus.
 4. **[ ] Debug/Trace/Decoder fuer Demo:** GDB Ctrl-C/Interrupt + robustere Breakpoints, Decoder-Kantenfaelle fuer Demo-Pfad, reproduzierbare Trace/Golden.
 5. **[ ] Phase-2 Exit-Pack:** stabiler CLI/Demo-Flow (`run homebrew-kernel-demo`/Smoke), Doku/Plan aktualisiert, Exit-Nachweis als reproduzierbarer Test/Trace.
