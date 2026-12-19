@@ -144,7 +144,14 @@ Golden-Frame-Vergleich im CI.
 2. **[x] XVD/XVC-Container-Index (read-only, POC):** Magic/Raw-Header-Dwords/Dateigroesse/Warnungen sicher geparst; Region-Metadaten als expliziter Stub (benoetigt verifizierte Spec/Keys), keine Entschluesselung.
 3. **[x] Block-Device/VFS-Basis (POC):** read-only `BlockDevice`-Trait + `HostFileBlockDevice` + Bounds-Checks/Tests (`bruh-loader::block`).
 4. **[x] XEX2-Bootplan/Imports-Grenze (POC):** Import/Library-Namenskandidaten bounded aus Optional-Header-Datenbloecken extrahiert (Stub, best-effort), in Index/Boot-Plan verdrahtet; keine Signatur/Keys.
-5. **[x] Phase-4 Exit-Pack (POC):** `inspect` zeigt XEX/XVD-Metadaten/Warnings/Import-Kandidaten reproduzierbar; synthetische Tests; kein kommerzieller Inhalt/keine Keys.
+5. **[x] Phase-4 Exit-Pack (POC):** inspect zeigt XEX/XVD-Metadaten/Warnings/Import-Kandidaten reproduzierbar; synthetische Tests; kein kommerzieller Inhalt/keine Keys.
+
+**Phase 4 Fortsetzung (realer Exit, 5 Kleinteile):**
+1. **[x] Unverschluesseltes XEX2-POC-Lademodell:** `load_unencrypted_xex2_poc` (bounded, synthetisch, keine Keys/keine Signatur-Umgehung) + Tests.
+2. **[ ] XEX2-Image-Mapping (POC):** Loader kopiert unverschluesselten Image-Bereich in Gast-RAM (WHPX) und setzt Entry/State deterministisch.
+3. **[ ] Gast-Startpfad (POC):** ruh run xex-homebrew-poc/Bootpfad startet synthetische XEX2-Fixture bis Debugcon/Exit-Marker.
+4. **[ ] WHPX-Golden/Trace:** reproduzierbarer Golden-Test fuer synthetische unverschluesselte Homebrew-XEX2.
+5. **[ ] Phase-4 Real-Exit-Pack:** Doku/Plan/Limitierungen aktualisiert; nur legaler unverschluesselter Homebrew-Pfad.
 
 **Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
 ### Phase 5 — Echte Titel (6–18 Monate)

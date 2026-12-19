@@ -663,6 +663,70 @@ pub fn parse_xex2_index(bytes: &[u8]) -> Result<XexIndex> {
     );
     Ok(idx)
 }
+/// POC-Ladeplan fuer synthetische, unverschluesselte Homebrew-XEX2-Dateien.
+/// Keine Keys, keine Entschluesselung, keine Signaturpruefung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Xex2LoadImage {
+    pub entry: u64,
+    pub image_base: u64,
+    pub load_addr: u64,
+    pub image: Vec<u8>,
+}
+
+pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
+    let idx = parse_xex2_index(bytes)?;
+    let header = idx
+        .header
+        .as_ref()
+        .ok_or(Error::Parse("XEX2 header fehlt"))?;
+    let sec = idx
+        .security
+        .as_ref()
+        .ok_or(Error::Parse("XEX2 security fehlt"))?;
+    let header_size = sec
+        .header_size
+        .ok_or(Error::Parse("XEX2 header_size fehlt"))? as usize;
+    let image_size = sec
+        .image_size
+        .ok_or(Error::Parse("XEX2 image_size fehlt"))? as usize;
+    if header_size == 0 || image_size == 0 {
+        return Err(Error::Parse("XEX2 image/header size ist 0"));
+    }
+    if header_size > image_size {
+        return Err(Error::Parse("XEX2 header_size > image_size"));
+    }
+    if image_size > bytes.len() {
+        return Err(Error::Parse("XEX2 image_size ausserhalb der Datei"));
+    }
+    if image_size > 16 * 1024 * 1024 {
+        return Err(Error::Unsupported("XEX2 POC image zu gross"));
+    }
+
+    let mut entry = None;
+    let mut image_base = None;
+    for oh in &idx.optional_headers {
+        if oh.id == 0x0101 {
+            entry = Some(oh.value_u32 as u64);
+        }
+        if oh.id == 0x0102 {
+            image_base = Some(oh.value_u32 as u64);
+        }
+    }
+    let entry = entry.ok_or(Error::Parse("XEX2 entry_point fehlt"))?;
+    let image_base = image_base.ok_or(Error::Parse("XEX2 image_base fehlt"))?;
+
+    // Synthetischer POC-Contract: das unverschluesselte Image liegt direkt im File
+    // (kein PE-Entpacken, keine Imports/Relocs, keine Signaturpruefung).
+    let image = bytes[..image_size].to_vec();
+    let _ = header;
+    Ok(Xex2LoadImage {
+        entry,
+        image_base,
+        load_addr: image_base,
+        image,
+    })
+}
+
 pub fn parse_xvc_index(bytes: &[u8]) -> Result<XvcIndex> {
     let magic = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok());
     let mut idx = XvcIndex {
@@ -1437,5 +1501,48 @@ mod tests {
 
         let plan = build_boot_plan(PackageFormat::Xex, &buf, "sample.xex");
         assert!(plan.imports.iter().any(|s| s.contains("xboxkrnl")));
+    }
+
+    #[test]
+    fn load_unencrypted_xex2_poc_liefert_image_und_entry() {
+        let mut buf = vec![0u8; 0x120];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+        buf[0x14..0x18].copy_from_slice(&2u32.to_be_bytes()); // opt count
+        let k1 = (0x0101u32 << 8) | 0x01; // entry
+        buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0x00001000u32.to_be_bytes());
+        let k2 = (0x0102u32 << 8) | 0x01; // image_base
+        buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        buf[0x24..0x28].copy_from_slice(&0x00100000u32.to_be_bytes());
+        // security
+        buf[0x80..0x84].copy_from_slice(&0x100u32.to_be_bytes()); // header_size
+        buf[0x84..0x88].copy_from_slice(&0x120u32.to_be_bytes()); // image_size
+        buf[0x100..0x104].copy_from_slice(&[0xC3, 0x90, 0x90, 0x90]); // payload bytes
+
+        let img = load_unencrypted_xex2_poc(&buf).unwrap();
+        assert_eq!(img.entry, 0x0000_1000);
+        assert_eq!(img.image_base, 0x0010_0000);
+        assert_eq!(img.load_addr, 0x0010_0000);
+        assert_eq!(img.image.len(), 0x120);
+        assert_eq!(&img.image[0x100..0x104], &[0xC3, 0x90, 0x90, 0x90]);
+    }
+
+    #[test]
+    fn load_unencrypted_xex2_poc_lehnt_unvollstaendige_daten_ab() {
+        let mut buf = vec![0u8; 0x90];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+        buf[0x14..0x18].copy_from_slice(&2u32.to_be_bytes());
+        let k1 = (0x0101u32 << 8) | 0x01;
+        buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0x1000u32.to_be_bytes());
+        let k2 = (0x0102u32 << 8) | 0x01;
+        buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        buf[0x24..0x28].copy_from_slice(&0x2000u32.to_be_bytes());
+        buf[0x80..0x84].copy_from_slice(&0x100u32.to_be_bytes());
+        buf[0x84..0x88].copy_from_slice(&0x200u32.to_be_bytes()); // > file
+        let err = load_unencrypted_xex2_poc(&buf).unwrap_err();
+        assert_eq!(err, Error::Parse("XEX2 image_size ausserhalb der Datei"));
     }
 }
