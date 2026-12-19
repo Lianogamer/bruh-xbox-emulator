@@ -4,7 +4,7 @@
 > CPU, GPU, Audio und Devices — nicht nur ein HLE-Demo. Stand: 2026-12-19.
 >
 > **Fortschritt:** **Phase 0 abgeschlossen.** **Phase 1 abgeschlossen (POC, Windows/WHPX).**
-> Phase 2 ist gestartet (Machine/Bus-Dispatch, Debugcall-ABI, GDB-Stub, erste GPU/Present-Grundlagen).
+> **Phase 2 abgeschlossen (POC).** **Phase 3 abgeschlossen (POC, Software-GPU).** **Phase 4 POC-Grundlagen vorhanden** (XEX/XVD-Index read-only, Block-Device, Import-Stub; echtes Laden/Starten unverschluesselter Homebrew-XEX noch offen).
 > Offene Findings/Quellenpflicht: `docs/research.md`.
 
 ---
@@ -144,7 +144,7 @@ Golden-Frame-Vergleich im CI.
 2. **[x] XVD/XVC-Container-Index (read-only, POC):** Magic/Raw-Header-Dwords/Dateigroesse/Warnungen sicher geparst; Region-Metadaten als expliziter Stub (benoetigt verifizierte Spec/Keys), keine Entschluesselung.
 3. **[x] Block-Device/VFS-Basis (POC):** read-only `BlockDevice`-Trait + `HostFileBlockDevice` + Bounds-Checks/Tests (`bruh-loader::block`).
 4. **[x] XEX2-Bootplan/Imports-Grenze (POC):** Import/Library-Namenskandidaten bounded aus Optional-Header-Datenbloecken extrahiert (Stub, best-effort), in Index/Boot-Plan verdrahtet; keine Signatur/Keys.
-5. **[ ] Phase-4 Exit-Pack (POC):** inspect/Trace zeigt XEX/XVD-Metadaten reproduzierbar; Docs/Plan/Tests; Exit-Nachweis ohne kommerzielle Inhalte.
+5. **[x] Phase-4 Exit-Pack (POC):** `inspect` zeigt XEX/XVD-Metadaten/Warnings/Import-Kandidaten reproduzierbar; synthetische Tests; kein kommerzieller Inhalt/keine Keys.
 
 **Exit:** Ein legaler, unverschluesselter Homebrew-XEX laedt, mapped und startet im Hypervisor.
 ### Phase 5 — Echte Titel (6–18 Monate)

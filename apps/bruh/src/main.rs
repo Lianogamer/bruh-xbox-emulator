@@ -1992,6 +1992,15 @@ fn main() {
                                                 oh.id, oh.key_raw, oh.value_u32, oh.annotation
                                             );
                                         }
+                                        for w in &x.warnings {
+                                            println!("XEX2.warning: {w}");
+                                        }
+                                        for imp in &x.imports {
+                                            println!("XEX2.import_candidate: {imp}");
+                                        }
+                                        for lib in &x.libraries {
+                                            println!("XEX2.library_candidate: {lib}");
+                                        }
                                         for n in &x.notes {
                                             println!("XEX2.note: {n}");
                                         }
@@ -2000,8 +2009,21 @@ fn main() {
                                         if let Some(m) = x.magic {
                                             println!("XVC.magic={:02x?}", m);
                                         }
+                                        println!("XVC.file_size=0x{:x}", x.file_size);
                                         for f in &x.recognized_fields {
                                             println!("XVC.field: {f}");
+                                        }
+                                        for (off, v) in &x.raw_header_u32 {
+                                            println!("XVC.raw_u32@0x{off:02x}=0x{v:08x}");
+                                        }
+                                        for r in &x.regions {
+                                            println!(
+                                                "XVC.region[{}]: off=0x{:x} size=0x{:x} {}",
+                                                r.index, r.offset, r.size, r.note
+                                            );
+                                        }
+                                        for w in &x.warnings {
+                                            println!("XVC.warning: {w}");
                                         }
                                         for n in &x.notes {
                                             println!("XVC.note: {n}");
