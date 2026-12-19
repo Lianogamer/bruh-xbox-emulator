@@ -97,6 +97,7 @@ pub(super) enum GuestMode {
     Flat32OpenMountBlockedSmoke,
     Flat32HomebrewKernelDemo,
     Flat32Phase5Demo,
+    Flat32SchedDemo,
 }
 
 impl GuestMode {
@@ -122,6 +123,7 @@ impl GuestMode {
             Self::Flat32OpenMountBlockedSmoke => build_openmount_blocked_smoke_payload(),
             Self::Flat32HomebrewKernelDemo => build_homebrew_kernel_demo_payload(),
             Self::Flat32Phase5Demo => build_phase5_demo_payload(),
+            Self::Flat32SchedDemo => build_sched_demo_payload(),
         }
     }
 
@@ -781,6 +783,64 @@ fn build_phase5_demo_payload() -> Vec<u8> {
     a.syscall_call0_status(SYSCALL_OP_YIELD);
     a.syscall_read_status_al();
     a.debugcon_emit_al();
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_sched_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // CreateThread -> h1 @0x8100
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x1000, 0x8000, 0x8100);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.mov_eax_m32_abs(0x8100);
+    a.debugcon_emit_al(); // h1 id (1)
+
+    // CreateThread -> h2 @0x8104
+    a.syscall_call_store_result(SYSCALL_OP_CREATE_THREAD, 0x2000, 0x9000, 0x8104);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.mov_eax_m32_abs(0x8104);
+    a.debugcon_emit_al(); // h2 id (2)
+
+    // SetCurrentThread(h1)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_SET_CURRENT_THREAD);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // SchedEnqueue(h2)
+    a.syscall_set_arg0_from_mem(0x8104);
+    a.syscall_invoke(SYSCALL_OP_SCHED_ENQUEUE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // Yield -> should switch to h2
+    a.syscall_call0_status(SYSCALL_OP_YIELD);
+    a.debugcon_emit_al(); // status 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // next handle = h2 (2)
+
+    // GetCurrentThread -> h2
+    a.syscall_call0_status(SYSCALL_OP_GET_CURRENT_THREAD);
+    a.debugcon_emit_al(); // status 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // h2
+
+    // Yield -> should switch back to h1
+    a.syscall_call0_status(SYSCALL_OP_YIELD);
+    a.debugcon_emit_al(); // status 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // h1
+
+    // GetCurrentThread -> h1
+    a.syscall_call0_status(SYSCALL_OP_GET_CURRENT_THREAD);
+    a.debugcon_emit_al(); // status 0
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // h1
 
     a.hlt();
     a.bytes().to_vec()

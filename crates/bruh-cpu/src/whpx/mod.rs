@@ -103,6 +103,8 @@ pub enum WhpxGuestMode {
     Flat32HomebrewKernelDemo,
     /// Phase-5 POC Demo: XAM/VFS/Alloc/Event/Yield Syscall-Flow.
     Flat32Phase5Demo,
+    /// Kooperatives Scheduling-Metadaten-Demo (Yield/SchedNext/GetCurrentThread).
+    Flat32SchedDemo,
 }
 
 impl WhpxGuestMode {
@@ -128,6 +130,7 @@ impl WhpxGuestMode {
             Self::Flat32OpenMountBlockedSmoke => GuestMode::Flat32OpenMountBlockedSmoke,
             Self::Flat32HomebrewKernelDemo => GuestMode::Flat32HomebrewKernelDemo,
             Self::Flat32Phase5Demo => GuestMode::Flat32Phase5Demo,
+            Self::Flat32SchedDemo => GuestMode::Flat32SchedDemo,
         }
     }
 }

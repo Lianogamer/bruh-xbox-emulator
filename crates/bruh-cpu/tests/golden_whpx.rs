@@ -831,3 +831,36 @@ fn golden_phase5_xam_vfs_alloc_event_yield_demo() {
         vec![0, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]
     );
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_sched_cooperative_metadata_switch() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend};
+    use bruh_hv::{GuestVirt, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut cpu =
+        WhpxBackend::new_with_mode(bruh_cpu::whpx::WhpxGuestMode::Flat32SchedDemo).unwrap();
+    cpu.set_auto_handle(false);
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(
+        KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap(),
+    )));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // create(h1)=status,1 create(h2)=status,2 setcur=0 enqueue=0
+    // yield->status, h2  getcur->status, h2  yield->status, h1  getcur->status, h1
+    assert_eq!(
+        debugcon.borrow().bytes,
+        vec![0, 1, 0, 2, 0, 0, 0, 2, 0, 2, 0, 1, 0, 1]
+    );
+}

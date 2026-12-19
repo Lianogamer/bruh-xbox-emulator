@@ -44,6 +44,7 @@ pub enum SyscallOp {
     MmReserve = 29,
     MmQueryProtect = 30,
     SchedNext = 31,
+    SchedEnqueue = 32,
 }
 
 impl SyscallOp {
@@ -81,6 +82,7 @@ impl SyscallOp {
             29 => Self::MmReserve,
             30 => Self::MmQueryProtect,
             31 => Self::SchedNext,
+            32 => Self::SchedEnqueue,
             _ => return None,
         })
     }
@@ -120,6 +122,7 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::MmReserve => Syscall::MmReserve,
         SyscallOp::MmQueryProtect => Syscall::MmQueryProtect,
         SyscallOp::SchedNext => Syscall::SchedNext,
+        SyscallOp::SchedEnqueue => Syscall::SchedEnqueue,
     }
 }
 

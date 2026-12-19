@@ -75,6 +75,8 @@ pub enum Syscall {
     MmQueryProtect,
     /// () -> next ready thread handle (0 wenn keiner), setzt current_thread
     SchedNext,
+    /// (handle) -> 0 (enqueue thread into ready queue)
+    SchedEnqueue,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -366,13 +368,14 @@ impl KernelState {
             Syscall::ExitThread => {
                 let code = *args.first().unwrap_or(&0) as u32;
                 self.last_exit_code = Some(code);
-                if let Some(h) = self.current_thread
+                if let Some(h) = self.current_thread.take()
                     && let Ok(obj) = self.objects.get_mut(h)
                     && let Ok(t) = obj.as_thread_mut()
                 {
                     t.exited = Some(code);
                     t.running = false;
                 }
+                let _ = self.sched_select_next();
                 Ok(SyscallResult::ok(0))
             }
             Syscall::SetCurrentThread => {
@@ -402,7 +405,15 @@ impl KernelState {
             Syscall::GetCurrentThread => Ok(SyscallResult::ok(
                 self.current_thread.map(|h| h.0 as u64).unwrap_or(0),
             )),
-            Syscall::Yield => Ok(SyscallResult::ok(0)),
+            Syscall::Yield => {
+                let prev = self.current_thread;
+                let next = self.sched_yield().unwrap_or(None);
+                let v = match next {
+                    Some(h) if Some(h) != prev => h.0 as u64,
+                    _ => 0,
+                };
+                Ok(SyscallResult::ok(v))
+            }
             Syscall::GetBootInfo => {
                 let field = *args.first().unwrap_or(&0);
                 let v = match field {
@@ -669,6 +680,11 @@ impl KernelState {
             Syscall::SchedNext => {
                 let next = self.sched_select_next().map(|h| h.0 as u64).unwrap_or(0);
                 Ok(SyscallResult::ok(next))
+            }
+            Syscall::SchedEnqueue => {
+                let h = Handle(*args.first().unwrap_or(&0) as u32);
+                self.sched_enqueue(h)?;
+                Ok(SyscallResult::ok(0))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;

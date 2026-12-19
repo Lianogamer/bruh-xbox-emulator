@@ -165,7 +165,7 @@ Golden-Frame-Vergleich im CI.
 
 **Phase 5 Real-Exit-Block (naechster, in 5 Kleinteile):**
 1. **[x] ABI/SDK-Syscalls:** `MmReserve/MmQueryProtect/SchedNext` (Ops 29-31) in Kernel/Device/Guest-SDK + Tests.
-2. **[ ] Kooperatives Scheduling im Machine-Loop:** Thread-Metadaten-Kontextwechsel-POC (kein echter CPU-Register-Switch), deterministischer Golden.
+2. **[x] Kooperatives Scheduling im Machine-Loop:** Yield/ExitThread rotieren Ready-Queue/Current-Thread-Metadaten (kein echter CPU-Register-Switch); sched-demo + WHPX-Golden.
 3. **[ ] VFS List/Dir-Surface:** Mount-File-Liste per Syscall vollstaendig begehbar + Open-by-Index-POC + Golden.
 4. **[ ] XAM/Title-Info aus Boot/Loader:** TitleId/Boot-Metadaten in KernelState speisen (aus Loader/Bootplan), Syscall liefert reale Werte.
 5. **[ ] End-to-End-Golden:** Gast nutzt Mm/Sched/VFS/XAM aus einem geladenen XEX2-POC-Image deterministisch auf WHPX.
