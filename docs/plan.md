@@ -121,7 +121,7 @@ Debug-/Fallback-Backend erhalten.
 - MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - HV/Syscall-Grundlagen vorhanden (`bruh-hv`: object/heap/syscall/device, VFS-Mount-Syscalls/BootInfo-Pfad im neuen Stand).
 - KVM-Backend-Skeleton (`bruh-cpu::kvm`, compile-gated) als zweiter Backend-Pfad angelegt.
-- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread` und `golden_kernel_thread_info_and_stats`.
+- Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`, `boot-run`/Report-Pfade (neuer Stand).
 
 ### Phase 3 — Erste Grafik (3–6 Monate)

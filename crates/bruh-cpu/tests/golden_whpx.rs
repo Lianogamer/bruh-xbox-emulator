@@ -479,3 +479,104 @@ fn golden_kernel_thread_info_and_stats() {
     assert_eq!(syscall.borrow().kernel.objects.len(), 1);
     assert_eq!(syscall.borrow().kernel.last_exit_code, Some(0x33));
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_mount_file_read_smoke() {
+    use bruh_core::bus::{Bus, DebugCon, DebugPort, PresentMmio};
+    use bruh_cpu::{
+        machine::Machine,
+        whpx::{WhpxBackend, WhpxGuestMode, guest_sdk::*},
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let dir = std::env::temp_dir().join("bruh_whpx_vfs_read");
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("hello.txt");
+    std::fs::write(&file, b"HELLO").unwrap();
+    let dir_s = dir.to_string_lossy().to_string();
+    let file_s = file.to_string_lossy().to_string();
+
+    let mut a = GuestAsm::new();
+    // GetMountFileCount(mount=0) -> status, result
+    a.syscall_call0_status(SYSCALL_OP_GET_MOUNT_FILE_COUNT); // arg0 defaults 0 from prior state? no, set explicitly
+    // (above uses arg0/arg1=0 which is fine for mount 0)
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // count = 1
+
+    // OpenMountFile(mount=0,file=0) -> store handle, emit status
+    a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x5000);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    // ReadFile(handle, offset=0, len=4)
+    a.syscall_set_arg0_from_mem(0x5000);
+    a.syscall_set_arg1(0);
+    a.syscall_set_arg2(4);
+    a.syscall_invoke(SYSCALL_OP_READ_FILE);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+    a.syscall_read_result_eax();
+    a.mov_m32_abs_eax(0x5010); // packed low bytes = "HELL"
+    // ExitThread(0)
+    a.syscall_set_arg0(0);
+    a.syscall_invoke(SYSCALL_OP_EXIT_THREAD);
+    a.hlt();
+
+    let mut cpu = WhpxBackend::new_with_mode(WhpxGuestMode::Flat32Io).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(0x7000, a.bytes()).unwrap();
+
+    let debug = Rc::new(RefCell::new(DebugPort::default()));
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let present = Rc::new(RefCell::new(PresentMmio::default()));
+    let kernel = {
+        let mut k = bruh_hv::KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+        let mi = bruh_hv::MountInfo {
+            kind: "host-dir".into(),
+            source: dir_s,
+            target: "/host".into(),
+            read_only: true,
+            requires_key: false,
+        };
+        k.mounts.push(mi.clone());
+        k.mount_files.push(vec![bruh_hv::syscall::MountFileInfo {
+            name: "hello.txt".into(),
+            host_path: file_s,
+            size: 5,
+        }]);
+        let h = k
+            .objects
+            .insert(bruh_hv::KernelObject::VfsMount(bruh_hv::VfsMountObject {
+                kind: mi.kind,
+                source: mi.source,
+                target: mi.target,
+                read_only: mi.read_only,
+                requires_key: mi.requires_key,
+            }));
+        k.mount_handles.push(h);
+        k
+    };
+    let syscall = Rc::new(RefCell::new(bruh_hv::SyscallDevice::new(kernel)));
+
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debug.clone()));
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    bus.add_mmio(Box::new(present.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(200_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+
+    // status/count, status/open, status/read
+    assert_eq!(debugcon.borrow().bytes, vec![0, 1, 0, 0]);
+    let data = machine.cpu().read_guest(0x5010, 4).unwrap();
+    assert_eq!(&data, b"HELL");
+    assert_eq!(syscall.borrow().kernel.last_exit_code, Some(0));
+}
