@@ -285,9 +285,11 @@ fn run_xex_homebrew_poc() {
             .iter()
             .enumerate()
             .map(|(i, s)| bruh_hv::ImportStubEntry {
+                name_hash: bruh_hv::syscall::fnv1a32(s.name.as_bytes()),
                 name: s.name.clone(),
                 status: s.status.to_string(),
                 stub_addr: 0xFFFF_0000u64 + (i as u64) * 0x10,
+                ordinal: i as u32,
             })
             .collect();
         let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
@@ -336,7 +338,10 @@ fn run_xex_homebrew_poc() {
         import_stubs.iter().filter(|s| s.status != "stub").count()
     );
     for s in &import_stubs {
-        println!("xex2-poc: import_stub name={} status={} ", s.name, s.status);
+        println!(
+            "xex2-poc: import_stub name={} status={} ordinal={} hash=0x{:08x}",
+            s.name, s.status, s.ordinal, s.name_hash
+        );
     }
     println!("debugcon bytes: {:?}", bytes);
     println!("debugcon text: {}", text.escape_debug());
@@ -2018,8 +2023,8 @@ fn main() {
                                 }
                                 for imp in insp.boot_plan.import_stub_resolutions() {
                                     println!(
-                                        "ImportStub: name={} status={} note={}",
-                                        imp.name, imp.status, imp.note
+                                        "ImportStub: name={} status={} ordinal={} hash=0x{:08x} note={}",
+                                        imp.name, imp.status, imp.ordinal, imp.name_hash, imp.note
                                     );
                                 }
                                 for n in &insp.boot_plan.notes {

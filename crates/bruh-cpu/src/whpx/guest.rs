@@ -1078,6 +1078,14 @@ fn build_reloc_sched_vfs_xam_demo_payload() -> Vec<u8> {
     a.syscall_read_status_al();
     a.debugcon_emit_al();
 
+    // GetThreadWaitReason(handle) -> should be 2 (sleep_ticks)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_REASON);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
     // GetThreadWaitTicks(handle) -> status, ticks
     a.syscall_set_arg0_from_mem(0x8100);
     a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_TICKS);
@@ -1089,6 +1097,14 @@ fn build_reloc_sched_vfs_xam_demo_payload() -> Vec<u8> {
     // PumpTicks(1) -> status, woken
     a.syscall_set_arg0(1);
     a.syscall_invoke(SYSCALL_OP_PUMP_TICKS);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // GetThreadWaitReason(handle) -> should be 0 (none)
+    a.syscall_set_arg0_from_mem(0x8100);
+    a.syscall_invoke(SYSCALL_OP_GET_THREAD_WAIT_REASON);
     a.syscall_read_status_al();
     a.debugcon_emit_al();
     a.syscall_read_result_eax();
@@ -1130,6 +1146,11 @@ fn build_reloc_sched_vfs_xam_demo_payload() -> Vec<u8> {
 fn build_vfs_write_block_demo_payload() -> Vec<u8> {
     use super::guest_sdk::*;
     let mut a = GuestAsm::new();
+
+    // OpenMount(0) -> status
+    a.syscall_call_status(SYSCALL_OP_OPEN_MOUNT, 0, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
 
     // OpenMountFile(0,0) -> store handle @0x8104
     a.syscall_call_store_result(SYSCALL_OP_OPEN_MOUNT_FILE, 0, 0, 0x8104);
@@ -1178,6 +1199,13 @@ fn build_import_reloc_combo_demo_payload() -> Vec<u8> {
     // CallImportStub(1) unknown -> status 5 (Unsupported)
     a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB, 1, 0);
     a.syscall_read_status_al();
+    a.debugcon_emit_al();
+
+    // GetImportStubCount -> status, count
+    a.syscall_call0_status(SYSCALL_OP_GET_IMPORT_STUB_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
     a.debugcon_emit_al();
 
     // SleepTicks/PumpTicks metadata

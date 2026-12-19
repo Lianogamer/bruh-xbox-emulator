@@ -99,6 +99,12 @@ pub enum Syscall {
     GetImportStubInfo,
     /// (handle) -> wait reason: 0=none,1=suspended,2=sleep_ticks,3=exited
     GetThreadWaitReason,
+    /// (name_hash) -> call import stub by fnv1a32(name) (POC metadata dispatch)
+    CallImportStubByHash,
+    /// () -> syscall trace ringbuffer count
+    GetTraceCount,
+    /// (index, field) -> trace entry: 0=op,1=status,2=thread
+    GetTraceEntry,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -148,6 +154,24 @@ pub struct ImportStubEntry {
     pub name: String,
     pub status: String,
     pub stub_addr: u64,
+    pub ordinal: u32,
+    pub name_hash: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KernelTraceEntry {
+    pub op: u32,
+    pub status: u32,
+    pub thread: u32,
+}
+
+pub fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in bytes {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
 }
 
 /// Minimaler Kernelzustand für Objekt-/Syscall-Skelett.
@@ -166,6 +190,7 @@ pub struct KernelState {
     pub memory: crate::memory::GuestMemoryManager,
     pub import_stubs: Vec<ImportStubEntry>,
     pub import_stub_calls: Vec<(u32, u32)>, // (import_index, thread_handle)
+    pub syscall_trace: VecDeque<KernelTraceEntry>,
 }
 
 impl KernelState {
@@ -184,6 +209,7 @@ impl KernelState {
             memory: crate::memory::GuestMemoryManager::new(0x1000)?,
             import_stubs: Vec::new(),
             import_stub_calls: Vec::new(),
+            syscall_trace: VecDeque::new(),
         })
     }
 
@@ -905,6 +931,8 @@ impl KernelState {
                             out
                         }
                     }
+                    4 => stub.ordinal as u64,
+                    5 => stub.name_hash as u64,
                     _ => u64::MAX,
                 };
                 Ok(SyscallResult::ok(v))
@@ -922,6 +950,41 @@ impl KernelState {
                     0
                 };
                 Ok(SyscallResult::ok(reason))
+            }
+            Syscall::CallImportStubByHash => {
+                let hash = *args.first().unwrap_or(&0) as u32;
+                let (idx, status) = self
+                    .import_stubs
+                    .iter()
+                    .enumerate()
+                    .find(|(_, s)| s.name_hash == hash)
+                    .map(|(i, s)| (i as u32, s.status.clone()))
+                    .ok_or(Error::Unsupported("unknown import stub hash"))?;
+                let tid = self.current_thread.map(|h| h.0).unwrap_or(0);
+                self.import_stub_calls.push((idx, tid));
+                if status == "stub" {
+                    Ok(SyscallResult::ok(0))
+                } else {
+                    Err(Error::Unsupported("unknown import stub"))
+                }
+            }
+            Syscall::GetTraceCount => Ok(SyscallResult::ok(self.syscall_trace.len() as u64)),
+            Syscall::GetTraceEntry => {
+                let idx = *args.first().unwrap_or(&u64::MAX) as usize;
+                let field = *args.get(1).unwrap_or(&0) as u32;
+                let Some(e) = self.syscall_trace.get(idx) else {
+                    return Err(Error::OutOfBounds {
+                        addr: idx as u64,
+                        len: self.syscall_trace.len() as u64,
+                    });
+                };
+                let v = match field {
+                    0 => e.op as u64,
+                    1 => e.status as u64,
+                    2 => e.thread as u64,
+                    _ => u64::MAX,
+                };
+                Ok(SyscallResult::ok(v))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1712,11 +1775,15 @@ fn call_import_stub_logs_and_dispatches() {
         name: "xboxkrnl.exe".into(),
         status: "stub".into(),
         stub_addr: 0xFFFF_0000,
+        ordinal: 0,
+        name_hash: fnv1a32(b"xboxkrnl.exe"),
     });
     k.import_stubs.push(ImportStubEntry {
         name: "custom.dll".into(),
         status: "unknown".into(),
         stub_addr: 0xFFFF_0010,
+        ordinal: 1,
+        name_hash: fnv1a32(b"custom.dll"),
     });
 
     let ok = k.dispatch(Syscall::CallImportStub, &[0]).unwrap().value;
@@ -1821,11 +1888,15 @@ fn import_stub_table_query_metadata() {
         name: "xboxkrnl.exe".into(),
         status: "stub".into(),
         stub_addr: 0xFFFF_0000,
+        ordinal: 0,
+        name_hash: fnv1a32(b"xboxkrnl.exe"),
     });
     k.import_stubs.push(ImportStubEntry {
         name: "custom.dll".into(),
         status: "unknown".into(),
         stub_addr: 0xFFFF_0010,
+        ordinal: 1,
+        name_hash: fnv1a32(b"custom.dll"),
     });
 
     let count = k.dispatch(Syscall::GetImportStubCount, &[]).unwrap().value;
@@ -1910,4 +1981,62 @@ fn thread_wait_reason_codes() {
         .value;
     assert_eq!(r, 3); // exited
     let _ = h1;
+}
+
+#[test]
+fn call_import_stub_by_hash_and_info_fields() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let t = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value;
+    k.dispatch(Syscall::SetCurrentThread, &[t]).unwrap();
+    let h = fnv1a32(b"xboxkrnl.exe");
+    k.import_stubs.push(ImportStubEntry {
+        name: "xboxkrnl.exe".into(),
+        status: "stub".into(),
+        stub_addr: 0xFFFF_0000,
+        ordinal: 7,
+        name_hash: h,
+    });
+    let ok = k
+        .dispatch(Syscall::CallImportStubByHash, &[h as u64])
+        .unwrap()
+        .value;
+    assert_eq!(ok, 0);
+    assert_eq!(k.import_stub_calls.len(), 1);
+    let ord = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 4, 0])
+        .unwrap()
+        .value;
+    let hash = k
+        .dispatch(Syscall::GetImportStubInfo, &[0, 5, 0])
+        .unwrap()
+        .value;
+    assert_eq!(ord, 7);
+    assert_eq!(hash as u32, h);
+}
+
+#[test]
+fn trace_ringbuffer_query_syscalls() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    // simulate device-pushed trace entries
+    k.syscall_trace.push_back(KernelTraceEntry {
+        op: 0,
+        status: 0,
+        thread: 1,
+    });
+    k.syscall_trace.push_back(KernelTraceEntry {
+        op: 36,
+        status: 5,
+        thread: 1,
+    });
+    let count = k.dispatch(Syscall::GetTraceCount, &[]).unwrap().value;
+    assert_eq!(count, 2);
+    let op = k.dispatch(Syscall::GetTraceEntry, &[1, 0]).unwrap().value;
+    let st = k.dispatch(Syscall::GetTraceEntry, &[1, 1]).unwrap().value;
+    let th = k.dispatch(Syscall::GetTraceEntry, &[1, 2]).unwrap().value;
+    assert_eq!(op, 36);
+    assert_eq!(st, 5);
+    assert_eq!(th, 1);
 }

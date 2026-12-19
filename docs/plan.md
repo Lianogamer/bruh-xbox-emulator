@@ -198,6 +198,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] WHPX-Golden VFS-Read-only-Blockade:** `golden_xex2_vfs_readonly_blockade_end_to_end` (XEX2-Gast: WriteFile read-only + invalid index -> deterministische Statuscodes).
 5. **[x] Kombi-Golden:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` (ImportStub-Dispatch + Reloc + VFS + WaitTicks + XAM).
 
+**Nächster 5er-Block (Kernel/Loader/Observability POC, abgeschlossen):**
+1. **[x] Import-Stub Name-Hash/Ordinal-Metadaten:** `ImportStubEntry`/Loader-Stub-Table tragen `ordinal+name_hash` (fnv1a32); `CallImportStubByHash` (Op 44) + Info-Felder 4/5; Inspect/CLI zeigen hash/ordinal.
+2. **[x] Syscall-Trace Ringpuffer-Metadaten im Kernel:** `KernelState.syscall_trace` (bounded) + `GetTraceCount`/`GetTraceEntry` (Ops 45/46) + Test.
+3. **[x] Wait-Reason im Gast sichtbar:** `Flat32RelocSchedVfsXamDemo` gibt Wait-Reason aus; Golden aktualisiert.
+4. **[x] VFS-Mount-Handle + Read-Only-Blockade im selben XEX2-Gast:** `Flat32VfsWriteBlockDemo` nutzt `OpenMount` + WriteFile-Blockade + invalid index; Golden aktualisiert.
+5. **[x] End-to-End Kombi-Golden:** `golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end` erweitert um ImportStub-Count-Query (ImportStub-Query/Dispatch + Reloc + VFS + WaitTicks + XAM).
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.

@@ -447,6 +447,8 @@ pub struct ImportStubResolution {
     pub name: String,
     pub status: &'static str,
     pub note: &'static str,
+    pub ordinal: u32,
+    pub name_hash: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,12 +458,24 @@ pub struct ImportThunkStub {
     pub status: &'static str,
     /// Synthetische Stub-Adresse im Gast-Adressraum (nur Metadaten/Log, kein Patch).
     pub stub_addr: u64,
+    pub ordinal: u32,
+    pub name_hash: u32,
+}
+
+pub fn fnv1a32(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in bytes {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
 }
 
 pub fn resolve_import_stubs(imports: &[String]) -> Vec<ImportStubResolution> {
     imports
         .iter()
-        .map(|name| {
+        .enumerate()
+        .map(|(i, name)| {
             let lower = name.to_ascii_lowercase();
             let (status, note) = if lower.contains("xboxkrnl") {
                 ("stub", "kernel import stub (kein echtes XboxOS)")
@@ -478,6 +492,8 @@ pub fn resolve_import_stubs(imports: &[String]) -> Vec<ImportStubResolution> {
                 name: name.clone(),
                 status,
                 note,
+                ordinal: i as u32,
+                name_hash: fnv1a32(name.as_bytes()),
             }
         })
         .collect()
@@ -491,12 +507,13 @@ pub fn build_import_thunk_stub_table(
 ) -> Vec<ImportThunkStub> {
     resolve_import_stubs(imports)
         .into_iter()
-        .enumerate()
-        .map(|(i, r)| ImportThunkStub {
-            import_index: i as u32,
+        .map(|r| ImportThunkStub {
+            import_index: r.ordinal,
             name: r.name,
             status: r.status,
-            stub_addr: stub_base.saturating_add((i as u64).saturating_mul(stub_stride)),
+            stub_addr: stub_base.saturating_add((r.ordinal as u64).saturating_mul(stub_stride)),
+            ordinal: r.ordinal,
+            name_hash: r.name_hash,
         })
         .collect()
 }

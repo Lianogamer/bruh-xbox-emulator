@@ -1352,11 +1352,13 @@ fn golden_xex2_plain_pe_reloc_sched_vfs_xam_combo_end_to_end() {
         bruh_cpu::ExitReason::Halted
     ));
     // xam status+title_low, create_thread status, set_current status,
-    // sleep status, wait_ticks status+1, pump status+1, wait_ticks status+0,
-    // openfile status, read status+'h', close status
+    // sleep status, wait_reason status+2, wait_ticks status+1, pump status+1,
+    // wait_reason status+0, wait_ticks status+0, openfile status, read status+'h', close status
     assert_eq!(
         debugcon.borrow().bytes,
-        vec![0, 0x48, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, b'h', 0]
+        vec![
+            0, 0x48, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, b'h', 0
+        ]
     );
 
     let trace = &syscall.borrow().trace;
@@ -1453,8 +1455,8 @@ fn golden_xex2_vfs_readonly_blockade_end_to_end() {
         events.last().unwrap().reason,
         bruh_cpu::ExitReason::Halted
     ));
-    // open ok(0), write read-only -> Unsupported(5), invalid index -> OutOfBounds(4), close ok(0)
-    assert_eq!(debugcon.borrow().bytes, vec![0, 5, 4, 0]);
+    // openmount ok(0), openfile ok(0), write read-only -> Unsupported(5), invalid index -> OutOfBounds(4), close ok(0)
+    assert_eq!(debugcon.borrow().bytes, vec![0, 0, 5, 4, 0]);
 }
 
 #[test]
@@ -1553,11 +1555,15 @@ fn golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end() {
         name: "xboxkrnl.exe".into(),
         status: "stub".into(),
         stub_addr: 0xFFFF_0000,
+        ordinal: 0,
+        name_hash: bruh_hv::syscall::fnv1a32(b"xboxkrnl.exe"),
     });
     k.import_stubs.push(ImportStubEntry {
         name: "custom.dll".into(),
         status: "unknown".into(),
         stub_addr: 0xFFFF_0010,
+        ordinal: 1,
+        name_hash: bruh_hv::syscall::fnv1a32(b"custom.dll"),
     });
     let mi = MountInfo {
         kind: "host-dir".into(),
@@ -1594,10 +1600,10 @@ fn golden_xex2_importstub_reloc_vfs_wait_xam_combo_end_to_end() {
         bruh_cpu::ExitReason::Halted
     ));
     // xam status+title, call stub ok, call unknown unsupported(5),
-    // set_current ok, sleep ok, pump ok+woken(1), openfile ok, read ok+'h'
+    // import_stub_count ok+2, set_current ok, sleep ok, pump ok+woken(1), openfile ok, read ok+'h'
     assert_eq!(
         debugcon.borrow().bytes,
-        vec![0, 0x48, 0, 5, 0, 0, 0, 1, 0, 0, b'h']
+        vec![0, 0x48, 0, 5, 0, 2, 0, 0, 0, 1, 0, 0, b'h']
     );
     let st = &syscall.borrow().kernel.import_stub_calls;
     assert_eq!(st.len(), 2);

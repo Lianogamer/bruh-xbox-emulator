@@ -56,6 +56,9 @@ pub enum SyscallOp {
     GetImportStubCount = 41,
     GetImportStubInfo = 42,
     GetThreadWaitReason = 43,
+    CallImportStubByHash = 44,
+    GetTraceCount = 45,
+    GetTraceEntry = 46,
 }
 
 impl SyscallOp {
@@ -105,6 +108,9 @@ impl SyscallOp {
             41 => Self::GetImportStubCount,
             42 => Self::GetImportStubInfo,
             43 => Self::GetThreadWaitReason,
+            44 => Self::CallImportStubByHash,
+            45 => Self::GetTraceCount,
+            46 => Self::GetTraceEntry,
             _ => return None,
         })
     }
@@ -156,6 +162,9 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::GetImportStubCount => Syscall::GetImportStubCount,
         SyscallOp::GetImportStubInfo => Syscall::GetImportStubInfo,
         SyscallOp::GetThreadWaitReason => Syscall::GetThreadWaitReason,
+        SyscallOp::CallImportStubByHash => Syscall::CallImportStubByHash,
+        SyscallOp::GetTraceCount => Syscall::GetTraceCount,
+        SyscallOp::GetTraceEntry => Syscall::GetTraceEntry,
     }
 }
 
@@ -199,10 +208,16 @@ impl SyscallDevice {
     }
 
     fn push_trace(&mut self, op: u32, status: u32) {
+        let thread = self.kernel.current_thread.map(|h| h.0).unwrap_or(0);
         if self.trace.len() < 4096 {
-            let thread = self.kernel.current_thread.map(|h| h.0).unwrap_or(0);
             self.trace.push(SyscallTraceEntry { op, status, thread });
         }
+        if self.kernel.syscall_trace.len() >= 1024 {
+            self.kernel.syscall_trace.pop_front();
+        }
+        self.kernel
+            .syscall_trace
+            .push_back(crate::syscall::KernelTraceEntry { op, status, thread });
     }
 
     fn dispatch(&mut self, op_raw: u32) -> Result<SyscallResult> {
