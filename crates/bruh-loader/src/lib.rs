@@ -673,6 +673,55 @@ pub struct Xex2LoadImage {
     pub image: Vec<u8>,
 }
 
+/// Berechnet eine deterministische Gast-Abbildung fuer den synthetischen POC-Pfad.
+/// Liefert (load_addr, entry_addr). Keine Relocs/Imports/Signatur.
+pub fn plan_xex2_poc_guest_mapping(
+    img: &Xex2LoadImage,
+    guest_ram_len: u64,
+    fallback_load_addr: u64,
+) -> Result<(u64, u64)> {
+    let image_len = img.image.len() as u64;
+    if image_len > guest_ram_len {
+        return Err(Error::OutOfBounds {
+            addr: fallback_load_addr,
+            len: image_len,
+        });
+    }
+
+    // Bevorzuge image_base nur wenn komplett im Gast-RAM abbildbar.
+    let base_ok = img
+        .image_base
+        .checked_add(image_len)
+        .is_some_and(|end| end <= guest_ram_len);
+    let load_addr = if base_ok {
+        img.image_base
+    } else {
+        fallback_load_addr
+    };
+
+    let end = load_addr.checked_add(image_len).ok_or(Error::OutOfBounds {
+        addr: load_addr,
+        len: image_len,
+    })?;
+    if end > guest_ram_len {
+        return Err(Error::OutOfBounds {
+            addr: load_addr,
+            len: image_len,
+        });
+    }
+
+    let entry_off = img.entry.checked_sub(img.image_base).ok_or(Error::Parse(
+        "XEX2 entry liegt vor image_base (POC nicht unterstuetzt)",
+    ))?;
+    let entry_addr = load_addr
+        .checked_add(entry_off)
+        .ok_or(Error::Parse("XEX2 entry overflow"))?;
+    if entry_addr < load_addr || entry_addr >= end {
+        return Err(Error::Parse("XEX2 entry ausserhalb des geladenen Images"));
+    }
+    Ok((load_addr, entry_addr))
+}
+
 pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
     let idx = parse_xex2_index(bytes)?;
     let header = idx
@@ -1544,5 +1593,46 @@ mod tests {
         buf[0x84..0x88].copy_from_slice(&0x200u32.to_be_bytes()); // > file
         let err = load_unencrypted_xex2_poc(&buf).unwrap_err();
         assert_eq!(err, Error::Parse("XEX2 image_size ausserhalb der Datei"));
+    }
+
+    #[test]
+    fn xex2_poc_mapping_nutzt_image_base_wenn_im_ram() {
+        let img = Xex2LoadImage {
+            entry: 0x1200,
+            image_base: 0x1000,
+            load_addr: 0x1000,
+            image: vec![0u8; 0x300],
+        };
+        let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+        assert_eq!(load, 0x1000);
+        assert_eq!(entry, 0x1200);
+    }
+
+    #[test]
+    fn xex2_poc_mapping_faellt_auf_fallback_zurueck() {
+        let img = Xex2LoadImage {
+            entry: 0x0010_0080,
+            image_base: 0x0010_0000,
+            load_addr: 0x0010_0000,
+            image: vec![0u8; 0x100],
+        };
+        let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+        assert_eq!(load, 0x7000);
+        assert_eq!(entry, 0x7080);
+    }
+
+    #[test]
+    fn xex2_poc_mapping_lehnt_entry_ausserhalb_ab() {
+        let img = Xex2LoadImage {
+            entry: 0x2000,
+            image_base: 0x1000,
+            load_addr: 0x1000,
+            image: vec![0u8; 0x100],
+        };
+        let err = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap_err();
+        assert_eq!(
+            err,
+            Error::Parse("XEX2 entry ausserhalb des geladenen Images")
+        );
     }
 }

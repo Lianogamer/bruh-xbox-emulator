@@ -148,7 +148,7 @@ Golden-Frame-Vergleich im CI.
 
 **Phase 4 Fortsetzung (realer Exit, 5 Kleinteile):**
 1. **[x] Unverschluesseltes XEX2-POC-Lademodell:** `load_unencrypted_xex2_poc` (bounded, synthetisch, keine Keys/keine Signatur-Umgehung) + Tests.
-2. **[ ] XEX2-Image-Mapping (POC):** Loader kopiert unverschluesselten Image-Bereich in Gast-RAM (WHPX) und setzt Entry/State deterministisch.
+2. **[x] XEX2-Image-Mapping (POC):** `plan_xex2_poc_guest_mapping` (Load-Addr/Entry deterministisch, Fallback/Bounds) + Tests; WHPX-RAM-Copy folgt im Startpfad.
 3. **[ ] Gast-Startpfad (POC):** ruh run xex-homebrew-poc/Bootpfad startet synthetische XEX2-Fixture bis Debugcon/Exit-Marker.
 4. **[ ] WHPX-Golden/Trace:** reproduzierbarer Golden-Test fuer synthetische unverschluesselte Homebrew-XEX2.
 5. **[ ] Phase-4 Real-Exit-Pack:** Doku/Plan/Limitierungen aktualisiert; nur legaler unverschluesselter Homebrew-Pfad.
