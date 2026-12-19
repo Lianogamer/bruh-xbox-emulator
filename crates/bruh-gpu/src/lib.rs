@@ -333,15 +333,6 @@ mod tests {
         assert_eq!(err, Error::Parse("PM4 payload truncated"));
     }
 
-    fn fnv1a64(bytes: &[u8]) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        h
-    }
-
     #[test]
     fn fence_command_updates_completed_fence() {
         fn t3(opcode: u8, count: u16) -> u32 {
@@ -398,9 +389,9 @@ mod tests {
             t3(POC_OP_PRESENT, 0),
         ];
         assert_eq!(gpu.execute_buffer(&frame1).unwrap(), 4);
-        let h1 = fnv1a64(&gpu.framebuffer.pixels);
+        let h1 = gpu.framebuffer.fnv1a64();
         assert_eq!(gpu.execute_buffer(&frame2).unwrap(), 2);
-        let h2 = fnv1a64(&gpu.framebuffer.pixels);
+        let h2 = gpu.framebuffer.fnv1a64();
         assert_eq!(gpu.present_count, 2);
         assert_ne!(h1, h2);
         // golden hashes (stable for this POC command sequence)

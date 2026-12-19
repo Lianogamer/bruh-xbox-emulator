@@ -124,17 +124,19 @@ Debug-/Fallback-Backend erhalten.
 - Syscall/Objektmodell gehaertet: Handle-Reuse, Event-Reset/Auto-Reset-Poll, Semaphore-Wait/Release/Overflow, ExitThread-Status (Unit-Tests) + WHPX-Goldens `golden_kernel_objects_alloc_event_semaphore_thread`, `golden_kernel_thread_info_and_stats`, `golden_mount_file_read_smoke`, `golden_homebrew_kernel_demo`, `golden_syscall_error_paths`.
 - CLI: `run <guest>`, `machine-smoke`, `gdb`, `gpu-demo`, `boot-run`/Report-Pfade (neuer Stand).
 
-### Phase 3 — Erste Grafik (3–6 Monate)
-- PM4-Ringbuffer parsen, Command-Buffer-Dekodierung, Draw-Calls nach D3D12/Vulkan.
-- Shader: DXBC (One) → SPIR-V; konstante Puffer, Texturen, Vertex-Formate.
-- Swapchain/Present, Frame-Capture für Golden-Tests.
-- Erst Clear, dann Dreieck, dann Textur.
+### Phase 3 - Erste Grafik (3-6 Monate)
+
+**Phase 3 Rest (in 5 Kleinteile):**
+1. **[x] PM4/Command-Buffer Determinismus (POC):** Clear/Rect/Present ueber Software-GPU + Golden-Hash-Test (CI, ruh-gpu).
+2. **[ ] Textur/Surface-Basis:** RGBA8-Texturobjekt + Sample/Blit-Pfad + Golden-Frame.
+3. **[ ] Minimal-Shader-Stages (POC):** kleines internes IR/Shader-Interface (Solid/Textured) + Golden-Frame.
+4. **[ ] DXBC/IL-Eingabegrenze (POC):** minimaler Parser/Translator-Stub nach IR (dokumentiert, kein Voll-DXBC).
+5. **[ ] GPU-Homebrew-Demo + CI-Golden:** Demo rendert Shader+Textur-Bild deterministisch (Exit-Nachweis).
 
 **Exit:** Ein Homebrew-Demo rendert ein stabil gezeichnetes Bild mit Shader + Textur;
 Golden-Frame-Vergleich im CI.
 
-**Vorarbeit vorhanden:** `bruh-gpu` hat RGBA8-Framebuffer, PPM-Dump, `Scanout`, Testpattern (`gpu-demo`), PM4-Parser/Ring/Software-GPU-POC, Present-MMIO-Registerlayout.
-
+**Vorarbeit vorhanden:** ruh-gpu hat RGBA8-Framebuffer, PPM-Dump, Scanout, PM4-Parser/Ring/Software-GPU-POC, Present-MMIO-Registerlayout, Golden-Hash-Tests.
 ### Phase 4 — Devices, Input, Audio, Storage (2–4 Monate)
 - USB-Controller + HID: Xbox-One-Controller (kabelgebunden zuerst, Wireless später).
 - Audio-DSP + XAudio-ähnliche APIs, WASAPI/PipeWire-Ausgabe.
