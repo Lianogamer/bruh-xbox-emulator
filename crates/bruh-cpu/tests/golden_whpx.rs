@@ -1813,3 +1813,148 @@ fn golden_xex2_plain_pe_import_table_stubhash_autoseed() {
     // xboxkrnl hash => ok(0), custom hash => unknown(5)
     assert_eq!(debugcon.borrow().bytes, vec![0, 5]);
 }
+
+#[test]
+#[ignore = "requires WHPX + Windows host"]
+fn golden_xex2_plain_pe_import_name_ordinal_stubhash_autoseed() {
+    use bruh_core::bus::{Bus, DebugCon};
+    use bruh_cpu::{machine::Machine, whpx::WhpxBackend, whpx::WhpxGuestMode};
+    use bruh_hv::{GuestVirt, KernelState, SyscallDevice};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // PE with import thunks: xam.xex!XamInputGetState and xboxkrnl.exe#5
+    let image_base: u32 = 0x0040_0000;
+    let mut pe = vec![0u8; 0x600];
+    pe[0..4].copy_from_slice(b"PE\0\0");
+    pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+    pe[6..8].copy_from_slice(&2u16.to_le_bytes());
+    pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+    pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+    let opt = 24;
+    pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+    pe[opt + 16..opt + 20].copy_from_slice(&0x1000u32.to_le_bytes()); // entry rva
+    pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+    pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[opt + 56..opt + 60].copy_from_slice(&0x4000u32.to_le_bytes());
+    pe[opt + 60..opt + 64].copy_from_slice(&0x400u32.to_le_bytes());
+    // import dir at RVA 0x2000
+    let dd1 = opt + 96 + 8;
+    pe[dd1..dd1 + 4].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[dd1 + 4..dd1 + 8].copy_from_slice(&0x40u32.to_le_bytes());
+    // .text
+    let sh = opt + 224;
+    pe[sh..sh + 8].copy_from_slice(b".text\0\0\0");
+    pe[sh + 8..sh + 12].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 12..sh + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes());
+    // section .rdata at raw 0x400 / RVA 0x2000
+    let sh2 = sh + 40;
+    pe[sh2..sh2 + 8].copy_from_slice(b".rdata\0\0");
+    pe[sh2 + 8..sh2 + 12].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh2 + 12..sh2 + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[sh2 + 16..sh2 + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh2 + 20..sh2 + 24].copy_from_slice(&0x400u32.to_le_bytes());
+
+    let payload = WhpxGuestMode::Flat32StubHashNamedOrdinalDemo.payload_bytes();
+    pe[0x200..0x200 + payload.len()].copy_from_slice(&payload);
+
+    let r = 0x400usize;
+    // descriptor 0: xam.xex, OFT=0x2040
+    pe[r..r + 4].copy_from_slice(&0x2040u32.to_le_bytes());
+    pe[r + 12..r + 16].copy_from_slice(&0x2060u32.to_le_bytes());
+    // descriptor 1: xboxkrnl.exe, OFT=0x2050
+    pe[r + 20..r + 24].copy_from_slice(&0x2050u32.to_le_bytes());
+    pe[r + 20 + 12..r + 20 + 16].copy_from_slice(&0x2080u32.to_le_bytes());
+    // OFT for xam.xex: hint/name 0x20A0, 0
+    pe[r + 0x40..r + 0x44].copy_from_slice(&0x20A0u32.to_le_bytes());
+    // OFT for xboxkrnl.exe: ordinal 5, 0
+    pe[r + 0x50..r + 0x54].copy_from_slice(&0x8000_0005u32.to_le_bytes());
+    // dll names
+    let dll1 = b"xam.xex\0";
+    pe[r + 0x60..r + 0x60 + dll1.len()].copy_from_slice(dll1);
+    let dll2 = b"xboxkrnl.exe\0";
+    pe[r + 0x80..r + 0x80 + dll2.len()].copy_from_slice(dll2);
+    // hint/name
+    pe[r + 0xA0..r + 0xA2].copy_from_slice(&0u16.to_le_bytes());
+    let fnn = b"XamInputGetState\0";
+    pe[r + 0xA2..r + 0xA2 + fnn.len()].copy_from_slice(fnn);
+
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; pe_off as usize + pe.len()];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+    xex[0x14..0x18].copy_from_slice(&2u32.to_be_bytes());
+    let k1 = (0x0101u32 << 8) | 0x01;
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    let k2 = (0x0102u32 << 8) | 0x01;
+    xex[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+    xex[0x24..0x28].copy_from_slice(&0x0040_0000u32.to_be_bytes());
+    xex[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+    xex[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+    xex[pe_off as usize..].copy_from_slice(&pe);
+
+    let img = bruh_loader::load_unencrypted_xex2_poc(&xex).unwrap();
+    assert!(
+        img.pe_imports
+            .iter()
+            .any(|i| i.dll == "xam.xex" && i.name.as_deref() == Some("XamInputGetState"))
+    );
+    assert!(
+        img.pe_imports
+            .iter()
+            .any(|i| i.dll == "xboxkrnl.exe" && i.ordinal == Some(5))
+    );
+
+    let boot_plan =
+        bruh_loader::build_boot_plan(bruh_loader::PackageFormat::Xex, &xex, "synthetic.xex");
+    assert!(
+        boot_plan
+            .imports
+            .iter()
+            .any(|s| s == "xam.xex!XamInputGetState")
+    );
+    assert!(boot_plan.imports.iter().any(|s| s == "xboxkrnl.exe#5"));
+
+    let (load_addr, entry) =
+        bruh_loader::plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
+    let (image, _relocs) = bruh_loader::relocate_xex2_poc_image(&img, load_addr).unwrap();
+
+    let mut cpu =
+        WhpxBackend::new_with_mode(WhpxGuestMode::Flat32StubHashNamedOrdinalDemo).unwrap();
+    cpu.set_auto_handle(false);
+    cpu.write_guest(load_addr, &image).unwrap();
+    cpu.write_reg_u64(0x0000_0010, entry).unwrap();
+
+    let debugcon = Rc::new(RefCell::new(DebugCon::default()));
+    let mut k = KernelState::new(GuestVirt(0x1000_0000), 0x1_0000).unwrap();
+    k.seed_import_stubs_from_names(&boot_plan.imports);
+    let syscall = Rc::new(RefCell::new(SyscallDevice::new(k)));
+    let mut bus = Bus::new();
+    bus.add_io(Box::new(debugcon.clone()));
+    bus.add_io(Box::new(syscall.clone()));
+    let mut machine = Machine::new(cpu, bus);
+    let events = machine.run_traced(20_000).unwrap();
+    assert!(matches!(
+        events.last().unwrap().reason,
+        bruh_cpu::ExitReason::Halted
+    ));
+    // name-hash ok, ordinal-hash ok, unknown hash -> unsupported(5)
+    assert_eq!(debugcon.borrow().bytes, vec![0, 0, 5]);
+    let k = &syscall.borrow().kernel;
+    assert_eq!(k.import_stubs.len(), 2);
+    assert!(
+        k.import_stubs
+            .iter()
+            .any(|s| s.name == "xam.xex!XamInputGetState" && s.ordinal == 0)
+    );
+    assert!(
+        k.import_stubs
+            .iter()
+            .any(|s| s.name == "xboxkrnl.exe#5" && s.ordinal == 5)
+    );
+}

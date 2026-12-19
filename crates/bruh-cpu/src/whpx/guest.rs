@@ -107,6 +107,7 @@ pub(super) enum GuestMode {
     Flat32StubHashTraceDemo,
     Flat32UnknownStubHashDemo,
     Flat32StubHashTwoDemo,
+    Flat32StubHashNamedOrdinalDemo,
 }
 
 impl GuestMode {
@@ -142,6 +143,7 @@ impl GuestMode {
             Self::Flat32StubHashTraceDemo => build_stub_hash_trace_demo_payload(),
             Self::Flat32UnknownStubHashDemo => build_unknown_stub_hash_demo_payload(),
             Self::Flat32StubHashTwoDemo => build_stub_hash_two_demo_payload(),
+            Self::Flat32StubHashNamedOrdinalDemo => build_stub_hash_named_ordinal_demo_payload(),
         }
     }
 
@@ -1362,6 +1364,29 @@ fn build_stub_hash_two_demo_payload() -> Vec<u8> {
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 0
     a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, h2, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 5
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_stub_hash_named_ordinal_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+    let h_name = fnv1a32(b"xam.xex!XamInputGetState");
+    let h_ord = fnv1a32(b"xboxkrnl.exe#5");
+    let h_unknown = fnv1a32(b"unknown.dll!Nope");
+
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, h_name, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, h_ord, 0);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // 0
+
+    a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, h_unknown, 0);
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 5
 

@@ -281,6 +281,10 @@ fn run_xex_homebrew_poc() {
         dev.kernel.boot_info.entry = entry;
         dev.kernel.boot_info.title_id = 0; // XEX2-POC hat keine echte TitleId
         dev.kernel.seed_import_stubs_from_names(&boot_plan.imports);
+        println!(
+            "xex2-poc: seeded_import_stubs={}",
+            dev.kernel.import_stubs.len()
+        );
         let _aspace = dev.kernel.create_address_space("xex2-poc-aspace");
         let _thread =
             dev.kernel

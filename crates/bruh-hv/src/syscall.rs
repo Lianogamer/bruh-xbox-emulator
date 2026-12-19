@@ -313,11 +313,15 @@ impl KernelState {
                 } else {
                     "unknown"
                 };
+                let ordinal = name
+                    .rsplit_once('#')
+                    .and_then(|(_, o)| o.parse::<u32>().ok())
+                    .unwrap_or(i as u32);
                 ImportStubEntry {
                     name: name.clone(),
                     status: status.into(),
                     stub_addr: 0xFFFF_0000u64 + (i as u64) * 0x10,
-                    ordinal: i as u32,
+                    ordinal,
                     name_hash: fnv1a32(name.as_bytes()),
                 }
             })

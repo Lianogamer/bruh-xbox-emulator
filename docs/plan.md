@@ -219,6 +219,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] Unknown-Stub-Hash + Auto-Seed Golden:** `Flat32UnknownStubHashDemo`/`golden_unknown_stub_hash_error_and_trace`; `golden_xex2_plain_pe_import_table_stubhash_autoseed` (PE-Import-Tabelle -> BootPlan-Imports -> Stub-Autoseed -> StubByHash ok/unknown).
 5. **[x] Mini-ABI/Contract-Doku:** `docs/xex2-homebrew-poc-abi.md` (unterstützt/nicht unterstützt, Syscall-Transport/Ops, Grenzen).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] BootPlan PE-Import-Metadaten (Name/Ordinal):** BootPlan übernimmt PE-Imports als stabile IDs (`dll!name` / `dll#ordinal`, bounded Preview + DLL-Liste/Truncation-Note); Test `boot_plan_plain_pe_xex2_reports_import_names_and_ordinals`.
+2. **[x] Kernel-Autoseed ordinal-aware:** `seed_import_stubs_from_names` extrahiert `#ordinal`-Suffix als POC-Ordinal (sonst Index); Hash bleibt über volle Display-ID deterministisch.
+3. **[x] xex-homebrew-poc Report:** CLI gibt `seeded_import_stubs` zusätzlich zu Trace/Stub-Call-Report aus.
+4. **[x] Golden Name+Ordinal-Import-Path:** `Flat32StubHashNamedOrdinalDemo` + WHPX-Golden `golden_xex2_plain_pe_import_name_ordinal_stubhash_autoseed` (PE-Import name+ordinal -> BootPlan IDs -> Kernel-Autoseed -> StubByHash ok/ok/unknown=5).
+5. **[x] Doku/Plan-Sync:** `docs/plan.md`/ABI-Notizen konsistent (synthetischer POC, keine echten Imports/Keys/Titel).
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
