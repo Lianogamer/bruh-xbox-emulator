@@ -158,7 +158,7 @@ Golden-Frame-Vergleich im CI.
 
 **Phase 5 POC-Grundlagen (in 5 Kleinteile):**
 1. **[x] Scheduler-POC:** deterministische Ready/Blocked/Exited-Queue + `sched_enqueue/yield/block/unblock/select_next` (kein echter CPU-Kontextswitch), Tests.
-2. **[ ] Memory-Manager-POC:** Guest-Region/Seiten-Metadaten + Alloc/Protect-Stub + Bounds/Overlap-Tests.
+2. **[x] Memory-Manager-POC:** `GuestMemoryManager` (Regionen, Seitengroesse, Protect/Query, Overlap-Checks) + Tests.
 3. **[ ] VFS/Device-Surface POC:** konsistente File/Dir-Metadaten-Syscalls (Open/Read/Close/ListStub), Host-Backend read-only.
 4. **[ ] XAM-aehnliche Service-Stubs:** kleine deterministische Service-Tabelle (Version/User/Profile/TitleId-Stubs), keine echten Xbox-Live-Services.
 5. **[ ] Integrationsdemo + Golden:** ein Gastfluss nutzt Scheduler/Memory/VFS/Service-Stubs + Threads/Events/Alloc deterministisch (WHPX-Golden).

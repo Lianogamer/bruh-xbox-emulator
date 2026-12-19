@@ -8,6 +8,7 @@
 
 pub mod device;
 pub mod heap;
+pub mod memory;
 pub mod object;
 pub mod syscall;
 
@@ -16,6 +17,7 @@ use bruh_core::{Error, Result};
 pub use bruh_core::{GuestPhys, GuestVirt};
 pub use device::{SyscallDevice, SyscallOp};
 pub use heap::GuestHeap;
+pub use memory::{GuestMemoryManager, MemoryProtect, MemoryRegion};
 pub use object::{
     AddressSpaceObject, EventObject, Handle, KernelObject, ObjectKind, ObjectTable,
     SemaphoreObject, ThreadObject, VfsMountObject,
