@@ -223,7 +223,7 @@ Golden-Frame-Vergleich im CI.
 2. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events (Carry-over aus Phase 1).
 3. **Syscall/Objektmodell härten:** Threads/Events/Semaphores/VFS/Handles mit deterministischen Test-Gästen und Golden-Traces.
 4. **Debugcall/Hypercall-ABI v0.2:** strukturierte Return-Codes/Register-Args dokumentieren (`docs/abi.md`) und VMCALL-Pfad weiter evaluieren.
-5. **GDB-Stub ausbauen:** Ctrl-C/Interrupt, stabilere Breakpoint-Semantik ueber Machine+Bus (`G`/Register-Write-Block vorhanden).
+5. **GDB-Stub ausbauen:** Ctrl-C/Interrupt, stabilere Breakpoint-Semantik ueber Machine+Bus (`G`/`vCont` vorhanden).
 6. **MMIO/x86-Decoder verbreitern:** weitere Store/Load-Semantik (ALU-RMW/FF-Gruppe), mehr SIB/REX-Kantenfälle + Fuzz-Golden.
 
 ### Danach

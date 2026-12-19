@@ -209,10 +209,19 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
         return GdbAction::Reply("E01".to_string());
     }
     if payload.starts_with("qSupported") {
-        return GdbAction::Reply("PacketSize=4000".to_string());
+        return GdbAction::Reply("PacketSize=4000;vContSupported+".to_string());
     }
     if payload == "qAttached" {
         return GdbAction::Reply("1".to_string());
+    }
+    if payload == "vCont?" {
+        return GdbAction::Reply("vCont;c;s".to_string());
+    }
+    if payload == "vCont;c" || payload.starts_with("vCont;c;") {
+        return GdbAction::Continue;
+    }
+    if payload == "vCont;s" || payload.starts_with("vCont;s:") || payload.starts_with("vCont;s;") {
+        return GdbAction::Step;
     }
     if payload.starts_with('q') || payload.starts_with('v') {
         return GdbAction::Reply(String::new());
@@ -694,5 +703,16 @@ mod extra_gdb_tests {
         let mut b = crate::NullBackend::new(0);
         let (reply, _) = handle_packet(&mut b, "G0011");
         assert_eq!(reply, "E01");
+    }
+
+    #[test]
+    fn vcont_query_und_aktionen() {
+        let mut b = crate::NullBackend::new(0);
+        let action = handle_query(&mut b, "vCont?");
+        assert!(matches!(action, GdbAction::Reply(s) if s == "vCont;c;s"));
+        let action = handle_query(&mut b, "vCont;s");
+        assert!(matches!(action, GdbAction::Step));
+        let action = handle_query(&mut b, "vCont;c");
+        assert!(matches!(action, GdbAction::Continue));
     }
 }
