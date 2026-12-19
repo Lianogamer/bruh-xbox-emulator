@@ -33,6 +33,7 @@ fn usage() {
     );
     eprintln!("  bruh gdb <guest> [addr]  GDB-RSP-Stub über TCP (Default 127.0.0.1:1234)");
     eprintln!("  bruh gpu-demo [out.ppm]  Testpattern rendern (Software-GPU/Framebuffer)");
+    eprintln!("  bruh gpu-homebrew-demo [out.ppm]  Shader+Textur Demo (Toy-IL/POC) + Golden-Hash");
     eprintln!("  bruh gpu-poc [out.ppm]   POC Command-Buffer ausführen (Clear/Rect/Present)");
     eprintln!("  bruh version             Version anzeigen");
 }
@@ -2215,6 +2216,28 @@ fn main() {
                     out.display(),
                     fb.width,
                     fb.height
+                ),
+                Err(err) => eprintln!("Fehler beim Schreiben: {err}"),
+            }
+        }
+        Some("gpu-homebrew-demo") => {
+            let out = args
+                .get(1)
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| {
+                    std::env::current_dir()
+                        .unwrap_or_else(|_| ".".into())
+                        .join("bruh_gpu_homebrew_demo.ppm")
+                });
+            let fb = bruh_gpu::render_homebrew_gpu_demo();
+            let hash = fb.fnv1a64();
+            match fb.write_ppm(&out) {
+                Ok(()) => println!(
+                    "GPU-Homebrew-Demo geschrieben: {} ({}x{}, fnv1a64={:#018x})",
+                    out.display(),
+                    fb.width,
+                    fb.height,
+                    hash
                 ),
                 Err(err) => eprintln!("Fehler beim Schreiben: {err}"),
             }

@@ -131,7 +131,7 @@ Debug-/Fallback-Backend erhalten.
 2. **[x] Textur/Surface-Basis (POC):** RGBA8-Texturobjekt + nearest Sample/Blit-Pfad + Golden-Frame (`golden_textured_blit_frame_hash`).
 3. **[x] Minimal-Shader-Stages (POC):** internes Shader-IR (`Solid`/`Textured`) + `DRAW_RECT_SHADER`-POC-Opcode + Golden-Frame (`golden_shader_ir_textured_and_solid`).
 4. **[x] DXBC/IL-Eingabegrenze (POC):** DXBC-Magic/Header-Miniparse + expliziter Unsupported-Translate-Pfad; Toy-IL (`0xB1/0xB2`) -> `ShaderIr` nur fuer POC-Tests (`bruh-gpu::dxbc`).
-5. **[ ] GPU-Homebrew-Demo + CI-Golden:** Demo rendert Shader+Textur-Bild deterministisch (Exit-Nachweis).
+5. **[x] GPU-Homebrew-Demo + CI-Golden (POC):** `bruh gpu-homebrew-demo` + `golden_homebrew_gpu_demo_shader_texture` (Toy-IL->ShaderIr + Textur, fnv1a64 stabil).
 
 **Exit:** Ein Homebrew-Demo rendert ein stabil gezeichnetes Bild mit Shader + Textur;
 Golden-Frame-Vergleich im CI.

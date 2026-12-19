@@ -20,6 +20,7 @@ cargo run -p bruh -- run debugcall     # einzelner Gast über Machine+Bus
 cargo run -p bruh -- run framebuffer   # Gast-Framebuffer -> bruh_framebuffer.ppm
 cargo run -p bruh -- gdb debugcall 127.0.0.1:1234
 cargo run -p bruh -- gpu-demo out.ppm  # Software-Testpattern
+cargo run -p bruh -- gpu-homebrew-demo out.ppm  # Shader+Textur POC-Demo (Golden-Hash)
 ```
 
 WHPX-Kommandos erfordern Windows mit aktivierter Hypervisor-Plattform.
@@ -34,6 +35,7 @@ WHPX-Kommandos erfordern Windows mit aktivierter Hypervisor-Plattform.
 - Raw-Mode + `Machine`/`Bus`-Dispatch (Device-seitige Behandlung, RIP-Advance, IO/MMIO-Read-Injektion)
 - JSONL-Trace, Register-Snapshot, minimaler GDB-RSP-TCP-Stub
 - Software-GPU: RGBA8-Framebuffer, Scanout-Metadaten, Testpattern-PPM
+- GPU-POC: PM4-Command-Buffer, Shader-IR (Solid/Textured), Toy-IL->IR-Stub, Golden-Frame-Hash (kein echtes DXBC)
 
 ## Struktur
 

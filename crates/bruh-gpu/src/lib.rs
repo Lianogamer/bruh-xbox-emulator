@@ -191,6 +191,51 @@ pub fn poc_opcode_name(opcode: u8) -> Option<&'static str> {
         .map(|d| d.name)
 }
 
+/// Deterministische Phase-3-Demo (POC): Toy-IL -> ShaderIr + Textur + DrawRectShader.
+/// Kein echtes DXBC, keine echte Xbox-GPU-ISA.
+pub fn render_homebrew_gpu_demo() -> framebuffer::Framebuffer {
+    fn t3(opcode: u8, count: u16) -> u32 {
+        (1u32 << 30) | ((count as u32) << 16) | ((opcode as u32) << 8)
+    }
+    let mut gpu = SoftwareGpu::new(320, 180);
+    let tex = framebuffer::Texture::checker(
+        16,
+        16,
+        [0xff, 0x4d, 0x4d, 0xff],
+        [0x4d, 0xa6, 0xff, 0xff],
+        4,
+    );
+    let tex_idx = gpu.push_texture(tex);
+    let solid = gpu.push_shader(
+        dxbc::translate_toy_il(&[0xB1, 0x20, 0x60, 0x20, 0xff]).expect("toy il solid"),
+    );
+    let textured =
+        gpu.push_shader(dxbc::translate_toy_il(&[0xB2, tex_idx as u8]).expect("toy il textured"));
+    let cmds = [
+        t3(POC_OP_CLEAR, 1),
+        u32::from_le_bytes([0x10, 0x10, 0x18, 0xff]),
+        t3(POC_OP_DRAW_RECT_SHADER, 5),
+        20,
+        20,
+        120,
+        80,
+        solid as u32,
+        t3(POC_OP_DRAW_RECT_SHADER, 5),
+        170,
+        40,
+        96,
+        96,
+        textured as u32,
+        t3(POC_OP_PRESENT, 0),
+    ];
+    let n = gpu
+        .execute_buffer(&cmds)
+        .expect("homebrew gpu demo commands");
+    debug_assert_eq!(n, 4);
+    debug_assert_eq!(gpu.present_count, 1);
+    gpu.framebuffer
+}
+
 /// Semantik-Layer (POC): mappt geparstes PM4-Type3-Paket auf POC-GPU-Kommando.
 pub fn decode_poc_command(header: u32, payload: &[u32]) -> Result<GpuCommand> {
     let Some(pkt) = parse_type3_header(header) else {
@@ -514,5 +559,13 @@ mod tests {
         let h = gpu.framebuffer.fnv1a64();
         // Stabiler Golden-Hash (Solid + Textured Shader-IR, RGBA8).
         assert_eq!(h, 0x17d4_25bc_8b4b_d5c5u64);
+    }
+
+    #[test]
+    fn golden_homebrew_gpu_demo_shader_texture() {
+        let fb = render_homebrew_gpu_demo();
+        let h = fb.fnv1a64();
+        // Stabiler Golden-Hash (Toy-IL -> ShaderIr + Textur + DrawRectShader).
+        assert_eq!(h, 0xc9f0_4d5b_695b_7a25u64);
     }
 }
