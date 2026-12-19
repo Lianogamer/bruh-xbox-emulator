@@ -41,6 +41,9 @@ pub enum SyscallOp {
     Yield = 26,
     GetFileStat = 27,
     GetXamInfo = 28,
+    MmReserve = 29,
+    MmQueryProtect = 30,
+    SchedNext = 31,
 }
 
 impl SyscallOp {
@@ -75,6 +78,9 @@ impl SyscallOp {
             26 => Self::Yield,
             27 => Self::GetFileStat,
             28 => Self::GetXamInfo,
+            29 => Self::MmReserve,
+            30 => Self::MmQueryProtect,
+            31 => Self::SchedNext,
             _ => return None,
         })
     }
@@ -111,6 +117,9 @@ fn to_syscall(op: SyscallOp) -> Syscall {
         SyscallOp::Yield => Syscall::Yield,
         SyscallOp::GetFileStat => Syscall::GetFileStat,
         SyscallOp::GetXamInfo => Syscall::GetXamInfo,
+        SyscallOp::MmReserve => Syscall::MmReserve,
+        SyscallOp::MmQueryProtect => Syscall::MmQueryProtect,
+        SyscallOp::SchedNext => Syscall::SchedNext,
     }
 }
 

@@ -163,6 +163,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] XAM-aehnliche Service-Stubs:** `GetXamInfo` (Version/TitleId/User/Profile/Online/Input Stubs), deterministisch, keine echten Xbox-Live-Services.
 5. **[x] Integrationsdemo + Golden:** `phase5-demo` Guest + `golden_phase5_xam_vfs_alloc_event_yield_demo` (XAM/VFS/Alloc/Event/Yield + Host-Scheduler/Memory-POC).
 
+**Phase 5 Real-Exit-Block (naechster, in 5 Kleinteile):**
+1. **[x] ABI/SDK-Syscalls:** `MmReserve/MmQueryProtect/SchedNext` (Ops 29-31) in Kernel/Device/Guest-SDK + Tests.
+2. **[ ] Kooperatives Scheduling im Machine-Loop:** Thread-Metadaten-Kontextwechsel-POC (kein echter CPU-Register-Switch), deterministischer Golden.
+3. **[ ] VFS List/Dir-Surface:** Mount-File-Liste per Syscall vollstaendig begehbar + Open-by-Index-POC + Golden.
+4. **[ ] XAM/Title-Info aus Boot/Loader:** TitleId/Boot-Metadaten in KernelState speisen (aus Loader/Bootplan), Syscall liefert reale Werte.
+5. **[ ] End-to-End-Golden:** Gast nutzt Mm/Sched/VFS/XAM aus einem geladenen XEX2-POC-Image deterministisch auf WHPX.
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.

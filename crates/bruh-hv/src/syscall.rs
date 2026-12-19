@@ -69,6 +69,12 @@ pub enum Syscall {
     GetFileStat,
     /// (field) -> deterministic XAM/service stub value
     GetXamInfo,
+    /// (base, size, protect) -> 0 (reserve fixed guest memory region, POC)
+    MmReserve,
+    /// (addr) -> protect bits (or u64::MAX wenn unbekannt)
+    MmQueryProtect,
+    /// () -> next ready thread handle (0 wenn keiner), setzt current_thread
+    SchedNext,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -124,6 +130,7 @@ pub struct KernelState {
     pub mount_files: Vec<Vec<MountFileInfo>>, // parallel zu mounts
     pub current_thread: Option<Handle>,
     pub ready_queue: VecDeque<Handle>,
+    pub memory: crate::memory::GuestMemoryManager,
 }
 
 impl KernelState {
@@ -139,6 +146,7 @@ impl KernelState {
             mount_files: Vec::new(),
             current_thread: None,
             ready_queue: VecDeque::new(),
+            memory: crate::memory::GuestMemoryManager::new(0x1000)?,
         })
     }
 
@@ -636,6 +644,31 @@ impl KernelState {
                     _ => return Err(Error::Unsupported("unknown xam info field")),
                 };
                 Ok(SyscallResult::ok(v))
+            }
+            Syscall::MmReserve => {
+                let base = *args.first().unwrap_or(&0);
+                let size = *args.get(1).unwrap_or(&0);
+                let protect = *args.get(2).unwrap_or(&0) as u32;
+                self.memory.reserve_fixed(
+                    GuestVirt(base),
+                    size,
+                    crate::memory::MemoryProtect(protect),
+                    "guest",
+                )?;
+                Ok(SyscallResult::ok(0))
+            }
+            Syscall::MmQueryProtect => {
+                let addr = *args.first().unwrap_or(&0);
+                let p = self
+                    .memory
+                    .query(GuestVirt(addr))
+                    .map(|r| r.protect.0 as u64)
+                    .unwrap_or(u64::MAX);
+                Ok(SyscallResult::ok(p))
+            }
+            Syscall::SchedNext => {
+                let next = self.sched_select_next().map(|h| h.0 as u64).unwrap_or(0);
+                Ok(SyscallResult::ok(next))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1299,4 +1332,36 @@ fn xam_info_stub_returns_deterministic_values() {
     assert_eq!(k.dispatch(Syscall::GetXamInfo, &[4]).unwrap().value, 0);
     let err = k.dispatch(Syscall::GetXamInfo, &[99]).unwrap_err();
     assert_eq!(err, Error::Unsupported("unknown xam info field"));
+}
+
+#[test]
+fn mm_reserve_query_and_sched_next_syscalls() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    k.dispatch(Syscall::MmReserve, &[0x1000, 0x2000, 3])
+        .unwrap();
+    let p = k
+        .dispatch(Syscall::MmQueryProtect, &[0x1010])
+        .unwrap()
+        .value;
+    assert_eq!(p, 3);
+    let miss = k
+        .dispatch(Syscall::MmQueryProtect, &[0x9000])
+        .unwrap()
+        .value;
+    assert_eq!(miss, u64::MAX);
+
+    let t1 = k
+        .dispatch(Syscall::CreateThread, &[0x1000, 0x8000])
+        .unwrap()
+        .value;
+    let t2 = k
+        .dispatch(Syscall::CreateThread, &[0x2000, 0x9000])
+        .unwrap()
+        .value;
+    k.sched_enqueue(Handle(t1 as u32)).unwrap();
+    k.sched_enqueue(Handle(t2 as u32)).unwrap();
+    let n1 = k.dispatch(Syscall::SchedNext, &[]).unwrap().value;
+    let n2 = k.dispatch(Syscall::SchedNext, &[]).unwrap().value;
+    assert_eq!(n1, t1);
+    assert_eq!(n2, t2);
 }
