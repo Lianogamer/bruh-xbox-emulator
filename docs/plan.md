@@ -117,7 +117,7 @@ Debug-/Fallback-Backend erhalten.
 - `Machine<B>` implementiert `Backend` (Delegation + Bus-Dispatch) → gemeinsame Laufbahn für `run`/`gdb`/Smokes.
 - WHPX-Backend Raw-Mode: `set_auto_handle(false)`; Exit liefert `instruction_len`/Werte; MMIO-Read/Store-Decode für Dispatch.
 - Debugcall-ABI (POC): `OUT 0xFD,AL` Call-ID, `IN 0xFD` Result, `OUT/IN 0xFC` arg0, `OUT 0xE9` DebugCon; Calls `Nop/Ping/GetApiVersion/EchoArg`.
-- GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`,`p`,`P`,`Z0/z0`; `bruh gdb` über `Machine+Bus`.
+- GDB-Stub: Paket-Framing + TCP-Server (`serve`) mit `?`,`g`,`G`,`m`,`M`,`s`,`c`,`D`,`qSupported/qAttached`,`p`,`P`,`Z0/z0`; `bruh gdb` über `Machine+Bus`.
 - MMIO/IO-Read-Exits liefern im Trace den tatsächlich injizierten Wert.
 - HV/Syscall-Grundlagen vorhanden (`bruh-hv`: object/heap/syscall/device, VFS-Mount-Syscalls/BootInfo-Pfad im neuen Stand).
 - KVM-Backend-Skeleton (`bruh-cpu::kvm`, compile-gated) als zweiter Backend-Pfad angelegt.
@@ -223,7 +223,7 @@ Golden-Frame-Vergleich im CI.
 2. **Interrupts/APIC-Minimum + Timer-Tick** für periodische Events (Carry-over aus Phase 1).
 3. **Syscall/Objektmodell härten:** Threads/Events/Semaphores/VFS/Handles mit deterministischen Test-Gästen und Golden-Traces.
 4. **Debugcall/Hypercall-ABI v0.2:** strukturierte Return-Codes/Register-Args dokumentieren (`docs/abi.md`) und VMCALL-Pfad weiter evaluieren.
-5. **GDB-Stub ausbauen:** `G`/Register-Write-Layout, Ctrl-C/Interrupt, stabilere Breakpoint-Semantik über Machine+Bus.
+5. **GDB-Stub ausbauen:** Ctrl-C/Interrupt, stabilere Breakpoint-Semantik ueber Machine+Bus (`G`/Register-Write-Block vorhanden).
 6. **MMIO/x86-Decoder verbreitern:** weitere Opcode-Formen/SIB/REX-Kantenfälle + Fuzz-Golden.
 
 ### Danach

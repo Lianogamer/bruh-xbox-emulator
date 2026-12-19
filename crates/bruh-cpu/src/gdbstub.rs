@@ -151,6 +151,27 @@ pub fn handle_query<B: Backend>(backend: &mut B, payload: &str) -> GdbAction {
     if payload == "g" {
         return GdbAction::Reply(reg_block(backend));
     }
+    if let Some(rest) = payload.strip_prefix('G') {
+        let Some(bytes) = hex_decode(rest) else {
+            return GdbAction::Reply("E01".to_string());
+        };
+        if bytes.len() < 24 * 8 {
+            return GdbAction::Reply("E01".to_string());
+        }
+        for regno in 0..24u64 {
+            let Some(whv) = gdb_regno_to_whv(regno) else {
+                continue;
+            };
+            let off = (regno as usize) * 8;
+            let mut buf = [0u8; 8];
+            buf.copy_from_slice(&bytes[off..off + 8]);
+            let value = u64::from_le_bytes(buf);
+            if backend.write_reg_u64(whv, value).is_err() {
+                return GdbAction::Reply("E01".to_string());
+            }
+        }
+        return GdbAction::Reply("OK".to_string());
+    }
     if payload == "c" {
         return GdbAction::Continue;
     }
@@ -576,5 +597,102 @@ mod extra_gdb_tests {
         let (reply, _) = handle_packet(&mut b, &format!("P0={rax_le}"));
         assert_eq!(reply, "OK");
         assert_eq!(b.rax, 0x77);
+    }
+
+    #[test]
+    fn g_schreibt_gemappte_register() {
+        struct B {
+            regs: [u64; 24],
+        }
+        impl Backend for B {
+            fn name(&self) -> &'static str {
+                "b"
+            }
+            fn instruction_pointer(&self) -> bruh_core::GuestPhys {
+                bruh_core::GuestPhys::new(self.regs[16])
+            }
+            fn step(&mut self) -> Result<ExitReason> {
+                Ok(ExitReason::Halted)
+            }
+            fn run(&mut self, _budget: u64) -> Result<ExitReason> {
+                Ok(ExitReason::Halted)
+            }
+            fn read_reg_u64(&self, reg: u32) -> Result<u64> {
+                let idx = match reg {
+                    0x0000_0000 => 0,
+                    0x0000_0003 => 1,
+                    0x0000_0001 => 2,
+                    0x0000_0002 => 3,
+                    0x0000_0006 => 4,
+                    0x0000_0007 => 5,
+                    0x0000_0005 => 6,
+                    0x0000_0004 => 7,
+                    0x0000_0008..=0x0000_000F => (8 + (reg - 0x0000_0008)) as usize,
+                    0x0000_0010 => 16,
+                    0x0000_0011 => 17,
+                    _ => return Err(crate::Error::Unsupported("reg")),
+                };
+                Ok(self.regs[idx])
+            }
+            fn write_reg_u64(&mut self, reg: u32, value: u64) -> Result<()> {
+                let idx = match reg {
+                    0x0000_0000 => 0,
+                    0x0000_0003 => 1,
+                    0x0000_0001 => 2,
+                    0x0000_0002 => 3,
+                    0x0000_0006 => 4,
+                    0x0000_0007 => 5,
+                    0x0000_0005 => 6,
+                    0x0000_0004 => 7,
+                    0x0000_0008..=0x0000_000F => (8 + (reg - 0x0000_0008)) as usize,
+                    0x0000_0010 => 16,
+                    0x0000_0011 => 17,
+                    _ => return Err(crate::Error::Unsupported("reg")),
+                };
+                self.regs[idx] = value;
+                Ok(())
+            }
+            fn snapshot(&self) -> Result<crate::CpuSnapshot> {
+                Ok(crate::CpuSnapshot {
+                    rip: self.regs[16],
+                    rsp: self.regs[7],
+                    rax: self.regs[0],
+                    rflags: self.regs[17],
+                    cr0: 0,
+                    cr3: 0,
+                    cr4: 0,
+                    efer: 0,
+                })
+            }
+        }
+
+        let mut b = B { regs: [0; 24] };
+        let mut regs = [0u64; 24];
+        regs[0] = 0x1111; // rax
+        regs[7] = 0x2222; // rsp
+        regs[16] = 0x3333; // rip
+        regs[17] = 0x202; // rflags
+        regs[8] = 0x8888; // r8
+        let mut payload = String::new();
+        for r in regs {
+            payload.push_str(&super::le_u64_hex(r));
+        }
+        let (reply, _) = handle_packet(&mut b, &format!("G{payload}"));
+        assert_eq!(reply, "OK");
+        assert_eq!(b.regs[0], 0x1111);
+        assert_eq!(b.regs[7], 0x2222);
+        assert_eq!(b.regs[16], 0x3333);
+        assert_eq!(b.regs[17], 0x202);
+        assert_eq!(b.regs[8], 0x8888);
+
+        let (g, _) = handle_packet(&mut b, "g");
+        assert!(g.starts_with(&super::le_u64_hex(0x1111)));
+    }
+
+    #[test]
+    fn g_lehnt_kurzen_payload_ab() {
+        let mut b = crate::NullBackend::new(0);
+        let (reply, _) = handle_packet(&mut b, "G0011");
+        assert_eq!(reply, "E01");
     }
 }
