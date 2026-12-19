@@ -65,6 +65,8 @@ pub enum Syscall {
     GetCurrentThread,
     /// () -> 0 (kooperativer Yield, POC)
     Yield,
+    /// (file_handle) -> file size bytes
+    GetFileStat,
 }
 
 pub const KERNEL_ABI_VERSION: u64 = 1;
@@ -609,6 +611,16 @@ impl KernelState {
                 // return n in bits 32..39, data in low 32 bits
                 v |= ((n as u64) & 0xff) << 32;
                 Ok(SyscallResult::ok(v))
+            }
+            Syscall::GetFileStat => {
+                let raw = *args.first().unwrap_or(&0) as u32;
+                let h = Handle(raw);
+                let obj = self.objects.get(h)?;
+                let file = obj.as_vfs_file()?;
+                // low 32: size (saturated), bit 32: read_only
+                let size32 = file.size.min(u32::MAX as u64);
+                let ro = if file.read_only { 1u64 << 32 } else { 0 };
+                Ok(SyscallResult::ok(size32 | ro))
             }
             Syscall::GetObjectInfo => {
                 let raw = *args.first().unwrap_or(&0) as u32;
@@ -1237,4 +1249,22 @@ fn scheduler_ready_blocked_exit_queues() {
     }
     let next = k.sched_select_next();
     assert_eq!(next, Some(h2)); // h2 was unblocked and queued before h3
+}
+
+#[test]
+fn get_file_stat_returns_size_and_readonly() {
+    let mut k = KernelState::new(GuestVirt(0x2000_0000), 0x1000).unwrap();
+    let h = k.objects.insert(KernelObject::VfsFile(VfsFileObject {
+        mount_index: 0,
+        host_path: "C:/tmp/none".into(),
+        guest_name: "hello.txt".into(),
+        size: 42,
+        read_only: true,
+    }));
+    let v = k
+        .dispatch(Syscall::GetFileStat, &[h.0 as u64])
+        .unwrap()
+        .value;
+    assert_eq!(v & 0xffff_ffff, 42);
+    assert_eq!(v >> 32, 1);
 }
