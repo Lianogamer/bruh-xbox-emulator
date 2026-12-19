@@ -755,6 +755,149 @@ pub fn plan_xex2_poc_guest_mapping(
     Ok((load_addr, entry_addr))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PeSectionMap {
+    virtual_address: u32,
+    virtual_size: u32,
+    raw_ptr: u32,
+    raw_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PeImagePlan {
+    image_base: u64,
+    entry_rva: u32,
+    size_of_image: u32,
+    sections: Vec<PeSectionMap>,
+}
+
+fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
+    if bytes.get(pe_off..pe_off + 4) != Some(b"PE\0\0") {
+        return Err(Error::Parse("PE signature fehlt"));
+    }
+    let coff = pe_off + 4;
+    let machine = read_u16_le(bytes, coff).ok_or(Error::Parse("PE machine fehlt"))?;
+    let _ = machine;
+    let num_sections =
+        read_u16_le(bytes, coff + 2).ok_or(Error::Parse("PE section count fehlt"))? as usize;
+    let opt_size =
+        read_u16_le(bytes, coff + 16).ok_or(Error::Parse("PE opt header size fehlt"))? as usize;
+    let opt = coff + 20;
+    if bytes.len() < opt + opt_size {
+        return Err(Error::OutOfBounds {
+            addr: opt as u64,
+            len: opt_size as u64,
+        });
+    }
+    let magic = read_u16_le(bytes, opt).ok_or(Error::Parse("PE optional magic fehlt"))?;
+    let (image_base, entry_rva, size_of_image, after_magic) = match magic {
+        0x10b => {
+            let entry = read_u32_le(bytes, opt + 16).ok_or(Error::Parse("PE32 entry fehlt"))?;
+            let ib =
+                read_u32_le(bytes, opt + 28).ok_or(Error::Parse("PE32 image base fehlt"))? as u64;
+            let soi =
+                read_u32_le(bytes, opt + 56).ok_or(Error::Parse("PE32 size_of_image fehlt"))?;
+            (ib, entry, soi, opt + 96)
+        }
+        0x20b => {
+            let entry = read_u32_le(bytes, opt + 16).ok_or(Error::Parse("PE32+ entry fehlt"))?;
+            let ib = read_u64_le(bytes, opt + 24).ok_or(Error::Parse("PE32+ image base fehlt"))?;
+            let soi =
+                read_u32_le(bytes, opt + 56).ok_or(Error::Parse("PE32+ size_of_image fehlt"))?;
+            (ib, entry, soi, opt + 112)
+        }
+        _ => return Err(Error::Unsupported("PE optional header magic unbekannt")),
+    };
+    if size_of_image == 0 || size_of_image as usize > 16 * 1024 * 1024 {
+        return Err(Error::Unsupported("PE size_of_image ungueltig/zu gross"));
+    }
+    let sections_off = after_magic;
+    // section table starts at opt + opt_size in normal PE; be tolerant by using opt+opt_size.
+    let sect_table = opt + opt_size;
+    let _ = sections_off;
+    let mut sections = Vec::new();
+    for i in 0..num_sections {
+        let off = sect_table + i * 40;
+        if off + 40 > bytes.len() {
+            return Err(Error::OutOfBounds {
+                addr: off as u64,
+                len: 40,
+            });
+        }
+        let virtual_size =
+            read_u32_le(bytes, off + 8).ok_or(Error::Parse("PE section vsize fehlt"))?;
+        let virtual_address =
+            read_u32_le(bytes, off + 12).ok_or(Error::Parse("PE section va fehlt"))?;
+        let raw_size =
+            read_u32_le(bytes, off + 16).ok_or(Error::Parse("PE section raw size fehlt"))?;
+        let raw_ptr =
+            read_u32_le(bytes, off + 20).ok_or(Error::Parse("PE section raw ptr fehlt"))?;
+        sections.push(PeSectionMap {
+            virtual_address,
+            virtual_size,
+            raw_ptr,
+            raw_size,
+        });
+    }
+    Ok(PeImagePlan {
+        image_base,
+        entry_rva,
+        size_of_image,
+        sections,
+    })
+}
+
+fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(u64, u64, Vec<u8>)> {
+    let plan = parse_pe_image_plan(bytes, pe_off)?;
+    let mut image = vec![0u8; plan.size_of_image as usize];
+    let header_copy = plan
+        .sections
+        .iter()
+        .map(|s| s.raw_ptr)
+        .filter(|p| *p > 0)
+        .min()
+        .unwrap_or(plan.size_of_image)
+        .min(plan.size_of_image) as usize;
+    let header_copy = header_copy
+        .min(bytes.len().saturating_sub(pe_off))
+        .min(image.len());
+    if pe_off + header_copy <= bytes.len() {
+        image[..header_copy].copy_from_slice(&bytes[pe_off..pe_off + header_copy]);
+    }
+    for s in &plan.sections {
+        let dst = s.virtual_address as usize;
+        let copy = (s.virtual_size as usize).min(s.raw_size as usize);
+        if copy == 0 {
+            continue;
+        }
+        // raw_ptr ist relativ zum PE-Start innerhalb des Containers (synthetischer POC).
+        let src = pe_off
+            .checked_add(s.raw_ptr as usize)
+            .ok_or(Error::OutOfBounds {
+                addr: pe_off as u64,
+                len: s.raw_ptr as u64,
+            })?;
+        if src.checked_add(copy).is_none_or(|e| e > bytes.len()) {
+            return Err(Error::OutOfBounds {
+                addr: src as u64,
+                len: copy as u64,
+            });
+        }
+        if dst.checked_add(copy).is_none_or(|e| e > image.len()) {
+            return Err(Error::OutOfBounds {
+                addr: dst as u64,
+                len: copy as u64,
+            });
+        }
+        image[dst..dst + copy].copy_from_slice(&bytes[src..src + copy]);
+    }
+    let entry = plan
+        .image_base
+        .checked_add(plan.entry_rva as u64)
+        .ok_or(Error::Parse("PE entry overflow"))?;
+    Ok((entry, plan.image_base, image))
+}
+
 pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
     let idx = parse_xex2_index(bytes)?;
     let header = idx
@@ -796,6 +939,20 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
     }
     let entry = entry.ok_or(Error::Parse("XEX2 entry_point fehlt"))?;
     let image_base = image_base.ok_or(Error::Parse("XEX2 image_base fehlt"))?;
+
+    // Wenn pe_data_offset auf plain PE zeigt: Section-Mapping (unverschluesselt, POC).
+    let pe_off = header.pe_data_offset as usize;
+    if bytes.get(pe_off..pe_off + 4) == Some(b"PE\0\0") {
+        let (pe_entry, pe_base, image) = map_pe_image(bytes, pe_off)?;
+        let entry = if pe_entry != 0 { pe_entry } else { entry };
+        let image_base = if pe_base != 0 { pe_base } else { image_base };
+        return Ok(Xex2LoadImage {
+            entry,
+            image_base,
+            load_addr: image_base,
+            image,
+        });
+    }
 
     // Synthetischer POC-Contract: das unverschluesselte Image liegt direkt im File
     // (kein PE-Entpacken, keine Imports/Relocs, keine Signaturpruefung).
@@ -1667,5 +1824,64 @@ mod tests {
             err,
             Error::Parse("XEX2 entry ausserhalb des geladenen Images")
         );
+    }
+
+    fn make_min_pe32_x64(image_base: u32, entry_rva: u32, text_bytes: &[u8]) -> Vec<u8> {
+        // Minimal PE32 with one .text section. raw_ptr values are relative to PE start.
+        let mut pe = vec![0u8; 0x400];
+        pe[0..4].copy_from_slice(b"PE\0\0");
+        // COFF
+        pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes()); // machine i386
+        pe[6..8].copy_from_slice(&1u16.to_le_bytes()); // sections
+        pe[20..22].copy_from_slice(&224u16.to_le_bytes()); // optional header size
+        pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes()); // characteristics
+        // Optional header PE32
+        let opt = 24;
+        pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+        pe[opt + 16..opt + 20].copy_from_slice(&entry_rva.to_le_bytes());
+        pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+        pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes()); // section align
+        pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes()); // file align
+        pe[opt + 56..opt + 60].copy_from_slice(&0x2000u32.to_le_bytes()); // size_of_image
+        pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes()); // size_of_headers
+        // Section .text at opt+224
+        let sh = opt + 224;
+        pe[sh..sh + 8].copy_from_slice(b".text\0\0\0");
+        pe[sh + 8..sh + 12].copy_from_slice(&(text_bytes.len() as u32).to_le_bytes()); // virtual size
+        pe[sh + 12..sh + 16].copy_from_slice(&0x1000u32.to_le_bytes()); // va
+        pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes()); // raw size
+        pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes()); // raw ptr (relative to PE start)
+        let dst = 0x200usize;
+        pe[dst..dst + text_bytes.len()].copy_from_slice(text_bytes);
+        pe
+    }
+
+    #[test]
+    fn load_unencrypted_xex2_poc_maps_plain_pe_sections() {
+        // Payload: mov al,'P'; out 0xE9,al; hlt
+        let payload: &[u8] = &[0xB0, b'P', 0xE6, 0xE9, 0xF4];
+        let pe = make_min_pe32_x64(0x0040_0000, 0x1000, payload);
+        // Build an XEX2 container with pe_data_offset pointing at appended PE.
+        let pe_off: u32 = 0x200;
+        let mut buf = vec![0u8; pe_off as usize + pe.len()];
+        buf[0..4].copy_from_slice(b"XEX2");
+        buf[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes()); // security_offset
+        buf[0x14..0x18].copy_from_slice(&2u32.to_be_bytes()); // optional_header_count
+        buf[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes()); // pe_data_offset
+        let k1 = (0x0101u32 << 8) | 0x01; // entry_point
+        buf[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        buf[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+        let k2 = (0x0102u32 << 8) | 0x01; // image_base
+        buf[0x20..0x24].copy_from_slice(&k2.to_be_bytes());
+        buf[0x24..0x28].copy_from_slice(&0x0040_0000u32.to_be_bytes());
+        // security
+        buf[0x80..0x84].copy_from_slice(&0x200u32.to_be_bytes());
+        buf[0x84..0x88].copy_from_slice(&((pe_off as usize + pe.len()) as u32).to_be_bytes());
+        buf[pe_off as usize..].copy_from_slice(&pe);
+        let img = load_unencrypted_xex2_poc(&buf).unwrap();
+        assert_eq!(img.image_base, 0x0040_0000);
+        assert_eq!(img.entry, 0x0040_1000);
+        assert!(img.image.len() >= 0x1000 + payload.len());
+        assert_eq!(&img.image[0x1000..0x1000 + payload.len()], payload);
     }
 }

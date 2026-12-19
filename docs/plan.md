@@ -170,6 +170,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] XAM/Title-Info aus Boot/Loader:** BootInfo erweitert (title_id/import_count) + GetXamInfo Felder 6-9; xex-homebrew-poc speist Loader-Metadaten in KernelState.
 5. **[x] End-to-End-Golden:** golden_xex2_phase5_demo_end_to_end laedt synthetische XEX2-POC, mappt nach RAM, startet auf WHPX und bestaetigt XAM/Alloc/Event/VFS/Mm/Sched-Syscalls deterministisch.
 
+**Phase 6 Vorbereitung / nächster Loader-Block (5 Kleinteile):**
+1. **[x] XEX2-PE/Section-Mapping (POC):** `load_unencrypted_xex2_poc` mappt plain-PE-Sections (unverschluesselt, bounded, raw_ptr relativ zu PE-Start) + Test.
+2. **[ ] Import-Stub-Tabelle/Resolver-Skelett:** bekannte Import-Namen -> deterministischer Stub-Status/Log (kein echtes DLL-Linking).
+3. **[ ] Thread-Kontext-Metadaten + Suspend/Resume:** Dispatch setzt/liest Thread-Zustand konsistent, kein echter CPU-Register-Switch.
+4. **[ ] VFS Read-Golden über XEX2-geladenen Gast:** synthetischer XEX2-POC liest gemountete Host-Datei via Syscalls.
+5. **[ ] End-to-End:** unverschlüsseltes Homebrew-XEX2 (synthetisch, PE-ähnlicher) lädt/mappt/import-stubt/startet bis Debugcon.
+
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.
 ### Phase 6 — Series X|S (6–12 Monate, ab Phase 4 parallel)
 - Zen-2-CPU (weitgehend vom Jaguar-Core inheritable), RDNA2-Shader-Varianten.
