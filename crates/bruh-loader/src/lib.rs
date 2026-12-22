@@ -3034,4 +3034,32 @@ fn boot_plan_plain_pe_xex2_reports_export_parse_failure_note() {
             .iter()
             .any(|n| n.contains("pe-exports: parse-failed"))
     );
+
+    #[test]
+    fn boot_plan_plain_pe_xex2_reports_not_mapped_when_no_pe_magic() {
+        let pe_off: u32 = 0x200;
+        let mut xex = vec![0u8; 0x240];
+        xex[0..4].copy_from_slice(b"XEX2");
+        xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+        xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+        xex[0x14..0x18].copy_from_slice(&1u32.to_be_bytes());
+        let k1 = (0x0101u32 << 8) | 0x01;
+        xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+        // no PE\0\0 at pe_data_offset
+        xex[pe_off as usize..pe_off as usize + 4].copy_from_slice(b"NOPE");
+
+        let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
+        assert!(
+            plan.notes
+                .iter()
+                .any(|n| n.contains("pe-image: not-mapped"))
+        );
+        assert!(
+            !plan
+                .notes
+                .iter()
+                .any(|n| n.contains("pe-image: parse-failed"))
+        );
+    }
 }
