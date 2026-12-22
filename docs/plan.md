@@ -277,7 +277,7 @@ Golden-Frame-Vergleich im CI.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
 1. **[x] Import/Export-Parse-Failure Notes:** BootPlan meldet `pe-imports: parse-failed (<error>)` / `pe-exports: parse-failed (<error>)` statt silent drop (best-effort).
-2. **[x] Loader-Test Export-Parse-Failure:** `boot_plan_plain_pe_xex2_reports_export_parse_failure_note` (trunkierter Export-Dir-Fall) prüft Diagnose-Note.
+2. **[x] Loader-Tests Parse-Failure/Not-Mapped:** `boot_plan_plain_pe_xex2_reports_export_parse_failure_note`, `boot_plan_plain_pe_xex2_reports_import_parse_failure_note`, `boot_plan_plain_pe_xex2_reports_not_mapped_when_no_pe_magic`.
 3. **[x] Device-Test Unknown-Hash arg1:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` prüft zusätzlich `arg1==0` beim Unknown-StubHash Trace-Eintrag.
 4. **[x] WHPX-Golden Unknown-Hash Trace-Args sichtbar:** `Flat32UnknownStubHashDemo`/`golden_unknown_stub_hash_error_and_trace` liest Trace arg1 + arg0-low-byte (0xEF) über Debugcon.
 5. **[x] Inspect/ABI/Plan-Sync:** `bruh inspect` zeigt `pe-image: parse-failed` explizit; ABI-Doku + Plan aktualisiert.

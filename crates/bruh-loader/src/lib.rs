@@ -1032,7 +1032,7 @@ pub fn parse_pe_imports(bytes: &[u8], pe_off: usize) -> Result<Vec<PeImport>> {
         pe_rva_to_file_offset(&plan, pe_off, import_rva).ok_or(Error::Parse("import dir rva"))?;
     for _ in 0..256 {
         if desc_off + 20 > bytes.len() {
-            break;
+            return Err(Error::Parse("import descriptor truncated"));
         }
         let oft = read_u32_le(bytes, desc_off).unwrap_or(0);
         let name_rva = read_u32_le(bytes, desc_off + 12).unwrap_or(0);
@@ -3060,6 +3060,53 @@ fn boot_plan_plain_pe_xex2_reports_export_parse_failure_note() {
                 .notes
                 .iter()
                 .any(|n| n.contains("pe-image: parse-failed"))
+        );
+    }
+
+    #[test]
+    fn boot_plan_plain_pe_xex2_reports_import_parse_failure_note() {
+        let image_base: u32 = 0x0040_0000;
+        let mut pe = vec![0u8; 0x210]; // truncated: import descriptor will be out of bounds
+        pe[0..4].copy_from_slice(b"PE\0\0");
+        pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+        pe[6..8].copy_from_slice(&1u16.to_le_bytes());
+        pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+        pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+        let opt = 24;
+        pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+        pe[opt + 16..opt + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+        pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[opt + 56..opt + 60].copy_from_slice(&0x3000u32.to_le_bytes());
+        pe[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        // import dir (data dir 1) points into .rdata but descriptor is truncated
+        let dd1 = opt + 96 + 8;
+        pe[dd1..dd1 + 4].copy_from_slice(&0x2000u32.to_le_bytes());
+        pe[dd1 + 4..dd1 + 8].copy_from_slice(&0x28u32.to_le_bytes());
+        let sh = opt + 224;
+        pe[sh..sh + 8].copy_from_slice(b".rdata\0\0");
+        pe[sh + 8..sh + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh + 12..sh + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+        pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+        pe[sh + 20..sh + 24].copy_from_slice(&0x200u32.to_le_bytes());
+
+        let pe_off: u32 = 0x200;
+        let mut xex = vec![0u8; pe_off as usize + pe.len()];
+        xex[0..4].copy_from_slice(b"XEX2");
+        xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+        xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+        xex[0x14..0x18].copy_from_slice(&1u32.to_be_bytes());
+        let k1 = (0x0101u32 << 8) | 0x01;
+        xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+        xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+        xex[pe_off as usize..].copy_from_slice(&pe);
+
+        let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
+        assert!(
+            plan.notes
+                .iter()
+                .any(|n| n.contains("pe-imports: parse-failed"))
         );
     }
 }

@@ -1966,6 +1966,28 @@ fn golden_xex2_plain_pe_import_name_ordinal_stubhash_autoseed() {
             .iter()
             .any(|s| s.name == "xboxkrnl.exe#5" && s.ordinal == 5)
     );
+
+    // trace captures args/result for name+ordinal stub hash dispatches
+    let hash_name = bruh_hv::syscall::fnv1a32(b"xam.xex!XamInputGetState");
+    let hash_ord = bruh_hv::syscall::fnv1a32(b"xboxkrnl.exe#5");
+    let t_name = k
+        .syscall_trace
+        .iter()
+        .find(|e| {
+            e.op == bruh_hv::SyscallOp::CallImportStubByHash as u32 && e.arg0 == hash_name as u64
+        })
+        .unwrap();
+    assert_eq!(t_name.status, 0);
+    assert_eq!(t_name.result, 0);
+    let t_ord = k
+        .syscall_trace
+        .iter()
+        .find(|e| {
+            e.op == bruh_hv::SyscallOp::CallImportStubByHash as u32 && e.arg0 == hash_ord as u64
+        })
+        .unwrap();
+    assert_eq!(t_ord.status, 0);
+    assert_eq!(t_ord.result, 0);
 }
 
 #[test]

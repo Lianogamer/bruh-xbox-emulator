@@ -577,7 +577,7 @@ fn stubhash_trace_records_args_and_result() {
     let mut dev = SyscallDevice::new(kernel);
 
     dev.io_write(SYSCALL_PORT_ARG0, 4, 0x1122_3344).unwrap();
-    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 7).unwrap();
     dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CallImportStubByHash as u32)
         .unwrap();
     assert_eq!(dev.last_status, 0);
@@ -587,6 +587,6 @@ fn stubhash_trace_records_args_and_result() {
     assert_eq!(e.op, SyscallOp::CallImportStubByHash as u32);
     assert_eq!(e.status, 0);
     assert_eq!(e.arg0, 0x1122_3344);
-    assert_eq!(e.arg1, 0);
+    assert_eq!(e.arg1, 7);
     assert_eq!(e.result, 0);
 }

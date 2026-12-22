@@ -2272,6 +2272,13 @@ fn main() {
                                     println!("PE: {n}");
                                 }
                                 for n in &insp.boot_plan.notes {
+                                    if n.starts_with("pe-imports: parse-failed")
+                                        || n.starts_with("pe-exports: parse-failed")
+                                    {
+                                        println!("PE: {n}");
+                                    }
+                                }
+                                for n in &insp.boot_plan.notes {
                                     println!("BootPlan.note: {n}");
                                 }
                             }
