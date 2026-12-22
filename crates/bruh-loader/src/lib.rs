@@ -1697,71 +1697,83 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                 plan.notes.push(format!("pe-image: parse-failed ({e})"));
                             }
                         }
-                        if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off) {
-                            plan.pe_import_count = pe_imports.len() as u32;
-                            if !pe_imports.is_empty() {
-                                let dlls: Vec<String> = {
-                                    let mut v: Vec<String> =
-                                        pe_imports.iter().map(|i| i.dll.clone()).collect();
-                                    v.sort();
-                                    v.dedup();
-                                    v
-                                };
-                                plan.notes
-                                    .push(format!("pe-import-dlls: {}", dlls.join(",")));
-                                let mut names = Vec::new();
-                                for imp in &pe_imports {
-                                    if let Some(name) = &imp.name {
-                                        names.push(format!("{}!{}", imp.dll, name));
-                                    } else if let Some(ord) = imp.ordinal {
-                                        names.push(format!("{}#{}", imp.dll, ord));
-                                    } else {
-                                        names.push(imp.dll.clone());
+                        match parse_pe_imports(bytes, pe_off) {
+                            Ok(pe_imports) => {
+                                plan.pe_import_count = pe_imports.len() as u32;
+                                if !pe_imports.is_empty() {
+                                    let dlls: Vec<String> = {
+                                        let mut v: Vec<String> =
+                                            pe_imports.iter().map(|i| i.dll.clone()).collect();
+                                        v.sort();
+                                        v.dedup();
+                                        v
+                                    };
+                                    plan.notes
+                                        .push(format!("pe-import-dlls: {}", dlls.join(",")));
+                                    let mut names = Vec::new();
+                                    for imp in &pe_imports {
+                                        if let Some(name) = &imp.name {
+                                            names.push(format!("{}!{}", imp.dll, name));
+                                        } else if let Some(ord) = imp.ordinal {
+                                            names.push(format!("{}#{}", imp.dll, ord));
+                                        } else {
+                                            names.push(imp.dll.clone());
+                                        }
+                                    }
+                                    let named =
+                                        pe_imports.iter().filter(|i| i.name.is_some()).count();
+                                    let ordinal =
+                                        pe_imports.iter().filter(|i| i.ordinal.is_some()).count();
+                                    let dllonly = pe_imports
+                                        .iter()
+                                        .filter(|i| i.name.is_none() && i.ordinal.is_none())
+                                        .count();
+                                    plan.notes.push(format!(
+                                        "pe-import-kinds: named={} ordinal={} dllonly={}",
+                                        named, ordinal, dllonly
+                                    ));
+                                    names.sort();
+                                    names.dedup();
+                                    if !names.is_empty() && plan.imports.is_empty() {
+                                        plan.imports = names.clone();
+                                    }
+                                    let preview: Vec<String> =
+                                        names.iter().take(16).cloned().collect();
+                                    plan.notes
+                                        .push(format!("pe-imports: {}", preview.join(",")));
+                                    if names.len() > 16 {
+                                        plan.notes.push(format!(
+                                            "pe-imports-truncated: {} more",
+                                            names.len() - 16
+                                        ));
                                     }
                                 }
-                                let named = pe_imports.iter().filter(|i| i.name.is_some()).count();
-                                let ordinal =
-                                    pe_imports.iter().filter(|i| i.ordinal.is_some()).count();
-                                let dllonly = pe_imports
-                                    .iter()
-                                    .filter(|i| i.name.is_none() && i.ordinal.is_none())
-                                    .count();
-                                plan.notes.push(format!(
-                                    "pe-import-kinds: named={} ordinal={} dllonly={}",
-                                    named, ordinal, dllonly
-                                ));
-                                names.sort();
-                                names.dedup();
-                                if !names.is_empty() && plan.imports.is_empty() {
-                                    plan.imports = names.clone();
-                                }
-                                let preview: Vec<String> = names.iter().take(16).cloned().collect();
-                                plan.notes
-                                    .push(format!("pe-imports: {}", preview.join(",")));
-                                if names.len() > 16 {
-                                    plan.notes.push(format!(
-                                        "pe-imports-truncated: {} more",
-                                        names.len() - 16
-                                    ));
-                                }
+                            }
+                            Err(e) => {
+                                plan.notes.push(format!("pe-imports: parse-failed ({e})"));
                             }
                         }
-                        if let Ok(exports) = parse_pe_exports(bytes, pe_off) {
-                            plan.pe_export_count = exports.len() as u32;
-                            if !exports.is_empty() {
-                                let preview: Vec<String> = exports
-                                    .iter()
-                                    .take(16)
-                                    .map(|e| format!("{}@{}", e.name, e.ordinal))
-                                    .collect();
-                                plan.notes
-                                    .push(format!("pe-exports: {}", preview.join(",")));
-                                if exports.len() > 16 {
-                                    plan.notes.push(format!(
-                                        "pe-exports-truncated: {} more",
-                                        exports.len() - 16
-                                    ));
+                        match parse_pe_exports(bytes, pe_off) {
+                            Ok(exports) => {
+                                plan.pe_export_count = exports.len() as u32;
+                                if !exports.is_empty() {
+                                    let preview: Vec<String> = exports
+                                        .iter()
+                                        .take(16)
+                                        .map(|e| format!("{}@{}", e.name, e.ordinal))
+                                        .collect();
+                                    plan.notes
+                                        .push(format!("pe-exports: {}", preview.join(",")));
+                                    if exports.len() > 16 {
+                                        plan.notes.push(format!(
+                                            "pe-exports-truncated: {} more",
+                                            exports.len() - 16
+                                        ));
+                                    }
                                 }
+                            }
+                            Err(e) => {
+                                plan.notes.push(format!("pe-exports: parse-failed ({e})"));
                             }
                         }
                     }
