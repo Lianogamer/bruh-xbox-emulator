@@ -1686,8 +1686,9 @@ fn golden_unknown_stub_hash_error_and_trace() {
         events.last().unwrap().reason,
         bruh_cpu::ExitReason::Halted
     ));
-    // unknown hash -> status 5; trace_count -> 0,1; trace[0].status -> 0,5
-    assert_eq!(debugcon.borrow().bytes, vec![5, 0, 1, 0, 5]);
+    // unknown hash -> status 5; trace_count -> 0,1; trace[0].status -> 0,5;
+    // trace[0].arg1 -> 0,0; trace[0].arg0 low byte (0xDEADBEEF) -> 0,0xEF
+    assert_eq!(debugcon.borrow().bytes, vec![5, 0, 1, 0, 5, 0, 0, 0, 0xEF]);
     let trace = &syscall.borrow().kernel.syscall_trace;
     assert_eq!(trace[0].op, bruh_hv::SyscallOp::CallImportStubByHash as u32);
     assert_eq!(trace[0].status, 5);

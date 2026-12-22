@@ -2263,6 +2263,13 @@ fn main() {
                                         insp.boot_plan.pe_reloc_rva,
                                         insp.boot_plan.pe_reloc_size,
                                     );
+                                } else if let Some(n) = insp
+                                    .boot_plan
+                                    .notes
+                                    .iter()
+                                    .find(|n| n.starts_with("pe-image: parse-failed"))
+                                {
+                                    println!("PE: {n}");
                                 }
                                 for n in &insp.boot_plan.notes {
                                     println!("BootPlan.note: {n}");

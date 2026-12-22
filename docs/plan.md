@@ -275,6 +275,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] Device-Test Trace-Args für StubInfo/TraceQuery:** `trace_records_args_for_stubinfo_and_trace_query` prüft arg0/arg1/result für GetImportStubInfo und GetTraceEntry.
 5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` um parse-failed/Report-Semantik ergänzt; Plan aktualisiert.
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Import/Export-Parse-Failure Notes:** BootPlan meldet `pe-imports: parse-failed (<error>)` / `pe-exports: parse-failed (<error>)` statt silent drop (best-effort).
+2. **[x] Loader-Test Export-Parse-Failure:** `boot_plan_plain_pe_xex2_reports_export_parse_failure_note` (trunkierter Export-Dir-Fall) prüft Diagnose-Note.
+3. **[x] Device-Test Unknown-Hash arg1:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` prüft zusätzlich `arg1==0` beim Unknown-StubHash Trace-Eintrag.
+4. **[x] WHPX-Golden Unknown-Hash Trace-Args sichtbar:** `Flat32UnknownStubHashDemo`/`golden_unknown_stub_hash_error_and_trace` liest Trace arg1 + arg0-low-byte (0xEF) über Debugcon.
+5. **[x] Inspect/ABI/Plan-Sync:** `bruh inspect` zeigt `pe-image: parse-failed` explizit; ABI-Doku + Plan aktualisiert.
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

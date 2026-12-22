@@ -478,6 +478,7 @@ fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
 
     // unknown stub hash
     dev.io_write(SYSCALL_PORT_ARG0, 4, 0xDEAD_BEEF).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
     dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CallImportStubByHash as u32)
         .unwrap();
     assert_eq!(dev.last_status, 5); // Unsupported
@@ -493,6 +494,7 @@ fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
     assert_eq!(trace[2].op, SyscallOp::CallImportStubByHash as u32);
     assert_eq!(trace[2].status, 5);
     assert_eq!(trace[2].arg0, 0xDEAD_BEEF);
+    assert_eq!(trace[2].arg1, 0);
     assert_eq!(trace[2].result, 0xffff_ffff);
 }
 
