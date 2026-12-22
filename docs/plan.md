@@ -254,6 +254,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] WHPX-Trace-Arg/Result-Golden:** `Flat32StubHashTraceDemo` erweitert (fragt Trace arg1/result ab); `golden_stub_hash_and_trace_query` aktualisiert.
 5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` + `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] DataDir-Bounds-Check verschärft:** kritische PE-DataDirs (import/export/basereloc/debug) melden `outside-image` oder `header-range` (RVA+Size, bounded/read-only).
+2. **[x] Inspect PE-Summary-Block:** `bruh inspect` gibt für plain-PE-XEX2 eine explizite `PE:`-Zeile aus (machine/subsys/sections/imports/exports/relocs).
+3. **[x] Trace arg0/result bei StubByHash:** Device-Test `stubhash_trace_records_args_and_result` prüft arg0(hash)/arg1/result im Trace-Eintrag.
+4. **[x] WHPX-Golden Trace-Arg0:** `golden_stub_hash_and_trace_query` prüft zusätzlich Trace-arg0(hash low byte) neben arg1/result.
+5. **[x] Doku Layout-Contract:** `docs/xex2-homebrew-poc-abi.md` um minimalen synthetischen PE-in-XEX2-Layout-Contract ergänzt; Plan aktualisiert.
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

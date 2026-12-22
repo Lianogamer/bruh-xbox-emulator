@@ -1651,20 +1651,31 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                     if *rva == 0 || *size == 0 {
                                         continue;
                                     }
+                                    let end = (*rva as u64).saturating_add(*size as u64);
                                     let in_section = pe.sections.iter().any(|s| {
                                         let span = std::cmp::max(s.virtual_size, s.raw_size) as u64;
-                                        (*rva as u64) >= (s.virtual_address as u64)
-                                            && (*rva as u64) < (s.virtual_address as u64) + span
+                                        let sec_start = s.virtual_address as u64;
+                                        let sec_end = sec_start.saturating_add(span);
+                                        (*rva as u64) >= sec_start && end <= sec_end
                                     });
-                                    let in_headers = (*rva as usize) < pe.size_of_image as usize;
+                                    let in_image = end <= pe.size_of_image as u64;
                                     if matches!(
                                         name.as_str(),
                                         "import" | "export" | "basereloc" | "debug"
                                     ) && !in_section
-                                        && !in_headers
+                                        && !in_image
                                     {
                                         plan.notes.push(format!(
-                                            "pe-datadir-warning: {name} rva=0x{rva:x} outside-image"
+                                            "pe-datadir-warning: {name} rva=0x{rva:x} size=0x{size:x} outside-image"
+                                        ));
+                                    } else if matches!(
+                                        name.as_str(),
+                                        "import" | "export" | "basereloc" | "debug"
+                                    ) && !in_section
+                                        && in_image
+                                    {
+                                        plan.notes.push(format!(
+                                            "pe-datadir-note: {name} rva=0x{rva:x} size=0x{size:x} header-range"
                                         ));
                                     }
                                 }

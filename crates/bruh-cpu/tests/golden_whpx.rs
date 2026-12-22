@@ -1652,12 +1652,14 @@ fn golden_stub_hash_and_trace_query() {
         events.last().unwrap().reason,
         bruh_cpu::ExitReason::Halted
     ));
+    let hash_lo = (hash & 0xff) as u8;
     // call_by_hash status=0; trace_count status=0,count=1 (before count-query entry is pushed);
     // trace[0].op status=0,op=44; trace[0].status status=0,status=0;
-    // trace[0].arg1 status=0,val=0; trace[0].result status=0,val=0; stub_info ordinal status=0,val=7
+    // trace[0].arg0(hash low byte) status=0,val=hash_lo; trace[0].arg1 status=0,val=0;
+    // trace[0].result status=0,val=0; stub_info ordinal status=0,val=7
     assert_eq!(
         debugcon.borrow().bytes,
-        vec![0, 0, 1, 0, 44, 0, 0, 0, 0, 0, 0, 0, 7]
+        vec![0, 0, 1, 0, 44, 0, 0, 0, hash_lo, 0, 0, 0, 0, 0, 7]
     );
 }
 

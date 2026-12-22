@@ -1318,6 +1318,13 @@ fn build_stub_hash_trace_demo_payload() -> Vec<u8> {
     a.syscall_read_result_eax();
     a.debugcon_emit_al();
 
+    // GetTraceEntry(0,3) arg0 low byte (hash)
+    a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 3);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
     // GetTraceEntry(0,4) arg1 -> 0
     a.syscall_call_status(SYSCALL_OP_GET_TRACE_ENTRY, 0, 4);
     a.syscall_read_status_al();

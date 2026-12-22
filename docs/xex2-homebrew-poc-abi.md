@@ -43,6 +43,16 @@ Siehe `bruh_hv::SyscallOp` / `bruh_cpu::whpx::guest_sdk` Konstanten. Wichtige PO
 - Deterministische Statuscodes/Trace-Einträge für getestete Fehlerpfade.
 - Keine echte OS-Semantik: kein Preemption, keine echten Handles/Objekte des XboxOS, keine echten XAM/Kernel-Imports.
 
+## Minimaler synthetischer PE-in-XEX2 Layout-Contract (POC)
+Für `load_unencrypted_xex2_poc` (nur dieser Pfad):
+- XEX2-Magic `XEX2` + Header groß genug für gelesene Felder.
+- `pe_data_offset` (BE, Header+0x08) zeigt auf ein `PE\0\0`-Image innerhalb der Datei.
+- PE: gültiger COFF+Optional-Header (PE32/PE32+), Section-Table im File-Bounds.
+- Sections: `raw_ptr/raw_size/virtual_address/virtual_size` müssen in File/Image-Bounds passen (bounded Mapping).
+- Data Directories (optional, read-only Report): Import/Export/BaseReloc/Debug werden nur gemeldet/geparst wenn RVA+Size plausibel.
+- Optional Header EntryRVA/ImageBase/SizeOfImage werden für Mapping/Entry verwendet.
+- Nicht unterstützt: Signatur, Verschlüsselung/Kompression, Authenticode, echte Loader-Semantik.
+
 ## Nicht-Ziele dieses Contracts
 - Retail-XEX/XVC-Kompatibilität
 - Netzwerk/Live/DRM
