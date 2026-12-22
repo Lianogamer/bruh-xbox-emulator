@@ -287,6 +287,13 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Export-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-image: mapped` (PE gemappt, nur Export-Dir parse-failed).
 3. **[x] Import-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-image: mapped` (PE gemappt, nur Import-Descriptor parse-failed).
 4. **[x] Not-Mapped-Test geschärft:** prüft zusätzlich, dass keine `pe-summary:` Note emittiert wird.
+5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Export-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-summary:` (Mapped-PE-Summary bleibt trotz Export-Dir-Parse-Fail).
+2. **[x] Import-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-summary:` (Mapped-PE-Summary bleibt trotz Import-Descriptor-Parse-Fail).
+3. **[x] Device-Test Trace invalid-index/unknown-field Args:** `trace_entry_invalid_index_and_unknown_field_are_deterministic` prüft arg0/arg1/status/result (unknown-field result `u64::MAX`).
+4. **[x] Device-Test GetAbiVersion Trace-Args:** `trace_records_args_for_get_abi_version` prüft arg0/arg1/status/result für GetAbiVersion.
 5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**

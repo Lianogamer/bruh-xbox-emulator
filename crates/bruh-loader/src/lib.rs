@@ -3032,6 +3032,7 @@ fn boot_plan_plain_pe_xex2_reports_export_parse_failure_note() {
 
     let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
     assert!(plan.notes.iter().any(|n| n == "pe-image: mapped"));
+    assert!(plan.notes.iter().any(|n| n.contains("pe-summary:")));
     assert!(
         plan.notes
             .iter()
@@ -3108,6 +3109,7 @@ fn boot_plan_plain_pe_xex2_reports_import_parse_failure_note() {
 
     let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
     assert!(plan.notes.iter().any(|n| n == "pe-image: mapped"));
+    assert!(plan.notes.iter().any(|n| n.contains("pe-summary:")));
     assert!(
         plan.notes
             .iter()

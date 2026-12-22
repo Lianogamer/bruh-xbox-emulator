@@ -559,6 +559,26 @@ fn trace_records_zero_args_for_get_trace_count() {
 }
 
 #[test]
+fn trace_records_args_for_get_abi_version() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0xAA).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0xBB).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetAbiVersion as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, crate::syscall::KERNEL_ABI_VERSION as u32);
+
+    let e = dev.kernel.syscall_trace.back().unwrap();
+    assert_eq!(e.op, SyscallOp::GetAbiVersion as u32);
+    assert_eq!(e.status, 0);
+    assert_eq!(e.arg0, 0xAA);
+    assert_eq!(e.arg1, 0xBB);
+    assert_eq!(e.result, crate::syscall::KERNEL_ABI_VERSION);
+}
+
+#[test]
 fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
     let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
     let mut dev = SyscallDevice::new(kernel);
@@ -582,6 +602,18 @@ fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
         .unwrap();
     assert_eq!(dev.last_status, 0);
     assert_eq!(dev.last_result, u32::MAX);
+
+    let t_invalid = &dev.kernel.syscall_trace[1];
+    assert_eq!(t_invalid.op, SyscallOp::GetTraceEntry as u32);
+    assert_eq!(t_invalid.status, 4);
+    assert_eq!(t_invalid.arg0, 99);
+    assert_eq!(t_invalid.arg1, 0);
+    let t_unknown_field = &dev.kernel.syscall_trace[2];
+    assert_eq!(t_unknown_field.op, SyscallOp::GetTraceEntry as u32);
+    assert_eq!(t_unknown_field.status, 0);
+    assert_eq!(t_unknown_field.arg0, 0);
+    assert_eq!(t_unknown_field.arg1, 99);
+    assert_eq!(t_unknown_field.result, u64::MAX);
 }
 
 #[test]
