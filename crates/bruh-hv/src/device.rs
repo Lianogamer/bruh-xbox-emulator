@@ -434,3 +434,37 @@ fn trace_ringbuffer_is_bounded_and_drops_oldest() {
     let count = dev.kernel.syscall_trace.len();
     assert_eq!(count, 1024);
 }
+
+#[test]
+fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+
+    // count on empty table
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetImportStubCount as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, 0);
+
+    // stubinfo out of bounds (index=99, field=name hash)
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 99).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 5).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetImportStubInfo as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 4); // OutOfBounds
+
+    // unknown stub hash
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0xDEAD_BEEF).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::CallImportStubByHash as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 5); // Unsupported
+
+    let trace = &dev.kernel.syscall_trace;
+    assert_eq!(trace.len(), 3);
+    assert_eq!(trace[0].op, SyscallOp::GetImportStubCount as u32);
+    assert_eq!(trace[0].status, 0);
+    assert_eq!(trace[1].op, SyscallOp::GetImportStubInfo as u32);
+    assert_eq!(trace[1].status, 4);
+    assert_eq!(trace[2].op, SyscallOp::CallImportStubByHash as u32);
+    assert_eq!(trace[2].status, 5);
+}

@@ -240,6 +240,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] BootPlan-Report-Assertions:** `boot_plan_plain_pe_xex2_reports_import_names_and_ordinals` prüft zusätzlich Import-Kinds + Section-Flags-Note.
 5. **[x] Plan-Sync:** `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Data-Directory-Summary:** `parse_pe_data_directories` + BootPlan-Note `pe-datadirs: ...` (bounded, read-only).
+2. **[x] DataDir-Outside-Image-Warnung:** deterministische `pe-datadir-warning`-Note für kritische RVAs (import/export/basereloc/debug) außerhalb Image/Sections (POC).
+3. **[x] Section-Flags + Import-Kinds im Report:** BootPlan zeigt `pe-section[...] flags=...` und `pe-import-kinds` (siehe vorherigen Block, hier test-/report-abgesichert).
+4. **[x] Device-Test StubInfo-OOB + Unknown-Hash Trace:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` (Count=0, GetImportStubInfo OOB=4, CallImportStubByHash unknown=5, Trace-Sequenz).
+5. **[x] Tests/Plan-Sync:** BootPlan-Test prüft `pe-datadirs`/Import-Kinds/Section-Flags; Plan aktualisiert.
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

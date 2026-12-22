@@ -1244,6 +1244,49 @@ fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(PeImagePlan, Vec<u8>)> {
     Ok((plan, image))
 }
 
+fn pe_data_directory_name(index: usize) -> &'static str {
+    match index {
+        0 => "export",
+        1 => "import",
+        2 => "resource",
+        3 => "exception",
+        4 => "security",
+        5 => "basereloc",
+        6 => "debug",
+        7 => "arch",
+        8 => "globalptr",
+        9 => "tls",
+        10 => "loadconfig",
+        11 => "boundimport",
+        12 => "iat",
+        13 => "delayimport",
+        14 => "clr",
+        _ => "other",
+    }
+}
+
+fn parse_pe_data_directories(bytes: &[u8], pe_off: usize) -> Result<Vec<(String, u32, u32)>> {
+    let coff = pe_off + 4;
+    let opt = coff + 20;
+    let magic = read_u16_le(bytes, opt).ok_or(Error::Parse("PE optional magic fehlt"))?;
+    let (data_dirs_off, count) = match magic {
+        0x10b => (opt + 96, 16usize),
+        0x20b => (opt + 112, 16usize),
+        _ => return Err(Error::Unsupported("PE optional header magic unbekannt")),
+    };
+    let mut out = Vec::new();
+    for i in 0..count {
+        let off = data_dirs_off + i * 8;
+        let rva = read_u32_le(bytes, off).unwrap_or(0);
+        let size = read_u32_le(bytes, off + 4).unwrap_or(0);
+        if rva == 0 && size == 0 {
+            continue;
+        }
+        out.push((pe_data_directory_name(i).to_string(), rva, size));
+    }
+    Ok(out)
+}
+
 pub fn parse_pe_exports(bytes: &[u8], pe_off: usize) -> Result<Vec<PeExport>> {
     let plan = parse_pe_image_plan(bytes, pe_off)?;
     let coff = pe_off + 4;
@@ -1571,6 +1614,38 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                     "pe-section[{}]: va=0x{:x} vsize=0x{:x} raw=0x{:x} flags={}",
                                     i, s.virtual_address, s.virtual_size, s.raw_size, flags
                                 ));
+                            }
+                            if let Ok(dd) = parse_pe_data_directories(bytes, pe_off) {
+                                if !dd.is_empty() {
+                                    let preview: Vec<String> = dd
+                                        .iter()
+                                        .take(8)
+                                        .map(|(n, rva, sz)| format!("{n}@0x{rva:x}+0x{sz:x}"))
+                                        .collect();
+                                    plan.notes
+                                        .push(format!("pe-datadirs: {}", preview.join(",")));
+                                }
+                                for (name, rva, size) in &dd {
+                                    if *rva == 0 || *size == 0 {
+                                        continue;
+                                    }
+                                    let in_section = pe.sections.iter().any(|s| {
+                                        let span = std::cmp::max(s.virtual_size, s.raw_size) as u64;
+                                        (*rva as u64) >= (s.virtual_address as u64)
+                                            && (*rva as u64) < (s.virtual_address as u64) + span
+                                    });
+                                    let in_headers = (*rva as usize) < pe.size_of_image as usize;
+                                    if matches!(
+                                        name.as_str(),
+                                        "import" | "export" | "basereloc" | "debug"
+                                    ) && !in_section
+                                        && !in_headers
+                                    {
+                                        plan.notes.push(format!(
+                                            "pe-datadir-warning: {name} rva=0x{rva:x} outside-image"
+                                        ));
+                                    }
+                                }
                             }
                         }
                         if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off)
@@ -2668,6 +2743,11 @@ fn boot_plan_plain_pe_xex2_reports_import_names_and_ordinals() {
         plan.notes
             .iter()
             .any(|n| n.contains("pe-section[0]:") && n.contains("flags="))
+    );
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("pe-datadirs:") && n.contains("import@"))
     );
 }
 
