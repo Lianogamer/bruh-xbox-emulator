@@ -179,6 +179,9 @@ pub struct SyscallTraceEntry {
     pub op: u32,
     pub status: u32,
     pub thread: u32,
+    pub arg0: u64,
+    pub arg1: u64,
+    pub result: u64,
 }
 
 #[derive(Debug)]
@@ -207,17 +210,31 @@ impl SyscallDevice {
         }
     }
 
-    fn push_trace(&mut self, op: u32, status: u32) {
+    fn push_trace(&mut self, op: u32, status: u32, arg0: u64, arg1: u64, result: u64) {
         let thread = self.kernel.current_thread.map(|h| h.0).unwrap_or(0);
         if self.trace.len() < 4096 {
-            self.trace.push(SyscallTraceEntry { op, status, thread });
+            self.trace.push(SyscallTraceEntry {
+                op,
+                status,
+                thread,
+                arg0,
+                arg1,
+                result,
+            });
         }
         if self.kernel.syscall_trace.len() >= 1024 {
             self.kernel.syscall_trace.pop_front();
         }
         self.kernel
             .syscall_trace
-            .push_back(crate::syscall::KernelTraceEntry { op, status, thread });
+            .push_back(crate::syscall::KernelTraceEntry {
+                op,
+                status,
+                thread,
+                arg0,
+                arg1,
+                result,
+            });
     }
 
     fn dispatch(&mut self, op_raw: u32) -> Result<SyscallResult> {
@@ -253,7 +270,7 @@ impl IoDevice for SyscallDevice {
                         self.last_result = r.value as u32;
                         self.last_status = 0;
                         self.last_error = None;
-                        self.push_trace(value, 0);
+                        self.push_trace(value, 0, self.arg0 as u64, self.arg1 as u64, r.value);
                         Ok(BusResult::Handled(0))
                     }
                     Err(e) => {
@@ -268,7 +285,7 @@ impl IoDevice for SyscallDevice {
                         };
                         let status = self.last_status;
                         self.last_error = Some(e);
-                        self.push_trace(value, status);
+                        self.push_trace(value, status, self.arg0 as u64, self.arg1 as u64, 0xffff_ffff);
                         Ok(BusResult::Handled(0))
                     }
                 }

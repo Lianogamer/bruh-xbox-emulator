@@ -37,7 +37,7 @@ Siehe `bruh_hv::SyscallOp` / `bruh_cpu::whpx::guest_sdk` Konstanten. Wichtige PO
 - `29..30` MmReserve/MmQueryProtect (POC)
 - `36,41,42,44` Import-Stub-Dispatch/Query (Metadaten, kein Link)
 - `40` WriteFile (deterministisch read-only blockiert)
-- `45,46` Trace-Count/Entry (Ringpuffer-Metadaten)
+- `45,46` Trace-Count/Entry (Ringpuffer-Metadaten; Entry-Felder: 0=op,1=status,2=thread,3=arg0,4=arg1,5=result)
 
 ## Garantien (POC)
 - Deterministische Statuscodes/Trace-Einträge für getestete Fehlerpfade.

@@ -245,7 +245,7 @@ Golden-Frame-Vergleich im CI.
 2. **[x] DataDir-Outside-Image-Warnung:** deterministische `pe-datadir-warning`-Note für kritische RVAs (import/export/basereloc/debug) außerhalb Image/Sections (POC).
 3. **[x] Section-Flags + Import-Kinds im Report:** BootPlan zeigt `pe-section[...] flags=...` und `pe-import-kinds` (siehe vorherigen Block, hier test-/report-abgesichert).
 4. **[x] Device-Test StubInfo-OOB + Unknown-Hash Trace:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` (Count=0, GetImportStubInfo OOB=4, CallImportStubByHash unknown=5, Trace-Sequenz).
-5. **[x] Tests/Plan-Sync:** BootPlan-Test prüft `pe-datadirs`/Import-Kinds/Section-Flags; Plan aktualisiert.
+5. **[x] Tests/Plan-Sync:** BootPlan-Test prüft `pe-datadirs`/Import-Kinds/Section-Flags; Trace-Entry-Felder 3..5 (arg0/arg1/result) + ABI-Doku/Test ergänzt; Plan aktualisiert.
 
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 

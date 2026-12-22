@@ -1590,6 +1590,16 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                 Some(b) => u16::from_le_bytes([b[0], b[1]]),
                                 None => 0,
                             });
+                            let coff = pe_off + 4;
+                            let machine = read_u16_le(bytes, coff).unwrap_or(0);
+                            let timestamp = read_u32_le(bytes, coff + 4).unwrap_or(0);
+                            let characteristics = read_u16_le(bytes, coff + 18).unwrap_or(0);
+                            let opt = coff + 20;
+                            let subsystem = read_u16_le(bytes, opt + 68).unwrap_or(0);
+                            let sizeof_headers = read_u32_le(bytes, opt + 60).unwrap_or(0);
+                            plan.notes.push(format!(
+                                "pe-header: machine=0x{machine:x} subsystem=0x{subsystem:x} timestamp=0x{timestamp:x} characteristics=0x{characteristics:x} sizeof_headers=0x{sizeof_headers:x}"
+                            ));
                             plan.notes.push(format!(
                                 "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
                                 plan.pe_reloc_rva,

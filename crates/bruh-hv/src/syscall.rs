@@ -163,6 +163,9 @@ pub struct KernelTraceEntry {
     pub op: u32,
     pub status: u32,
     pub thread: u32,
+    pub arg0: u64,
+    pub arg1: u64,
+    pub result: u64,
 }
 
 pub fn fnv1a32(bytes: &[u8]) -> u32 {
@@ -1030,6 +1033,9 @@ impl KernelState {
                     0 => e.op as u64,
                     1 => e.status as u64,
                     2 => e.thread as u64,
+                    3 => e.arg0,
+                    4 => e.arg1,
+                    5 => e.result,
                     _ => u64::MAX,
                 };
                 Ok(SyscallResult::ok(v))
@@ -2073,18 +2079,30 @@ fn trace_ringbuffer_query_syscalls() {
         op: 0,
         status: 0,
         thread: 1,
+        arg0: 11,
+        arg1: 22,
+        result: 33,
     });
     k.syscall_trace.push_back(KernelTraceEntry {
         op: 36,
         status: 5,
         thread: 1,
+        arg0: 44,
+        arg1: 55,
+        result: 66,
     });
     let count = k.dispatch(Syscall::GetTraceCount, &[]).unwrap().value;
     assert_eq!(count, 2);
     let op = k.dispatch(Syscall::GetTraceEntry, &[1, 0]).unwrap().value;
     let st = k.dispatch(Syscall::GetTraceEntry, &[1, 1]).unwrap().value;
     let th = k.dispatch(Syscall::GetTraceEntry, &[1, 2]).unwrap().value;
+    let a0 = k.dispatch(Syscall::GetTraceEntry, &[1, 3]).unwrap().value;
+    let a1 = k.dispatch(Syscall::GetTraceEntry, &[1, 4]).unwrap().value;
+    let rs = k.dispatch(Syscall::GetTraceEntry, &[1, 5]).unwrap().value;
     assert_eq!(op, 36);
     assert_eq!(st, 5);
     assert_eq!(th, 1);
+    assert_eq!(a0, 44);
+    assert_eq!(a1, 55);
+    assert_eq!(rs, 66);
 }
