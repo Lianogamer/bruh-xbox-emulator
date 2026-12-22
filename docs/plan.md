@@ -280,7 +280,14 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Loader-Test mapped-Note:** `boot_plan_plain_pe_xex2_reports_import_names_and_ordinals` prüft `pe-image: mapped`.
 3. **[x] Device-Test GetTraceCount-Trace:** `trace_records_zero_args_for_get_trace_count` prüft arg0/arg1/status/result für GetTraceCount-Trace-Eintrag.
 4. **[x] Inspect not-mapped Diagnose:** `bruh inspect` zeigt `PE: pe-image: not-mapped` wenn kein Plain-PE gemappt wurde (ohne parse-failed).
-5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` präzisiert mapped/not-mapped/parse-failed Report-Semantik; Plan aktualisiert.
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` präzisiert mapped/not-mapped/parse-failed Report-Semantik; Plan aktualisiert.5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` präzisiert mapped/not-mapped/parse-failed Report-Semantik; Plan aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Loader-Test-Nesting gefixt:** `boot_plan_plain_pe_xex2_reports_export_parse_failure_note` korrekt geschlossen; `not_mapped`/`import_parse_failure` sind top-level und werden gesammelt.
+2. **[x] Export-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-image: mapped` (PE gemappt, nur Export-Dir parse-failed).
+3. **[x] Import-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-image: mapped` (PE gemappt, nur Import-Descriptor parse-failed).
+4. **[x] Not-Mapped-Test geschärft:** prüft zusätzlich, dass keine `pe-summary:` Note emittiert wird.
+5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
 1. **[x] Import/Export-Parse-Failure Notes:** BootPlan meldet `pe-imports: parse-failed (<error>)` / `pe-exports: parse-failed (<error>)` statt silent drop (best-effort).
