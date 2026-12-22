@@ -125,6 +125,8 @@ pub enum WhpxGuestMode {
     Flat32StubHashTwoDemo,
     /// Stub hash dispatch for name/ordinal-formatted import ids.
     Flat32StubHashNamedOrdinalDemo,
+    /// Query stub count/info for name/ordinal-formatted import ids.
+    Flat32StubInfoNamedOrdinalDemo,
 }
 
 impl WhpxGuestMode {
@@ -166,6 +168,7 @@ impl WhpxGuestMode {
             Self::Flat32UnknownStubHashDemo => GuestMode::Flat32UnknownStubHashDemo,
             Self::Flat32StubHashTwoDemo => GuestMode::Flat32StubHashTwoDemo,
             Self::Flat32StubHashNamedOrdinalDemo => GuestMode::Flat32StubHashNamedOrdinalDemo,
+            Self::Flat32StubInfoNamedOrdinalDemo => GuestMode::Flat32StubInfoNamedOrdinalDemo,
         }
     }
 }

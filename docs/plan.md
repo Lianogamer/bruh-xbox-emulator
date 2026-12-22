@@ -226,6 +226,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] Golden Name+Ordinal-Import-Path:** `Flat32StubHashNamedOrdinalDemo` + WHPX-Golden `golden_xex2_plain_pe_import_name_ordinal_stubhash_autoseed` (PE-Import name+ordinal -> BootPlan IDs -> Kernel-Autoseed -> StubByHash ok/ok/unknown=5).
 5. **[x] Doku/Plan-Sync:** `docs/plan.md`/ABI-Notizen konsistent (synthetischer POC, keine echten Imports/Keys/Titel).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Export-Metadaten (read-only):** `PeExport`/`parse_pe_exports` (Name+Ordinal, bounded) + Test `parse_pe_exports_reads_names`; `Xex2LoadImage.pe_exports` befüllt (kein Linking).
+2. **[x] BootPlan Import/Export-Report:** `pe-import-kinds` (named/ordinal/dllonly) + `pe-exports` Preview/Truncation-Notes im XEX2-Plain-PE-Pfad.
+3. **[x] Guest StubInfo-Demo:** `Flat32StubInfoNamedOrdinalDemo` fragt `GetImportStubCount`/`GetImportStubInfo` (ordinal/hash-low-byte) über Debugcon ab.
+4. **[x] WHPX-Golden StubInfo/Autoseed:** `golden_xex2_plain_pe_import_name_ordinal_stubinfo_autoseed` (PE name+ordinal Imports -> BootPlan IDs -> Kernel-Autoseed -> StubInfo count/ordinal/hash sichtbar).
+5. **[x] Plan-Sync:** `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

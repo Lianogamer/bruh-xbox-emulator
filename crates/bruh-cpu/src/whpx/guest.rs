@@ -108,6 +108,7 @@ pub(super) enum GuestMode {
     Flat32UnknownStubHashDemo,
     Flat32StubHashTwoDemo,
     Flat32StubHashNamedOrdinalDemo,
+    Flat32StubInfoNamedOrdinalDemo,
 }
 
 impl GuestMode {
@@ -144,6 +145,7 @@ impl GuestMode {
             Self::Flat32UnknownStubHashDemo => build_unknown_stub_hash_demo_payload(),
             Self::Flat32StubHashTwoDemo => build_stub_hash_two_demo_payload(),
             Self::Flat32StubHashNamedOrdinalDemo => build_stub_hash_named_ordinal_demo_payload(),
+            Self::Flat32StubInfoNamedOrdinalDemo => build_stub_info_named_ordinal_demo_payload(),
         }
     }
 
@@ -1389,6 +1391,49 @@ fn build_stub_hash_named_ordinal_demo_payload() -> Vec<u8> {
     a.syscall_call_status(SYSCALL_OP_CALL_IMPORT_STUB_BY_HASH, h_unknown, 0);
     a.syscall_read_status_al();
     a.debugcon_emit_al(); // 5
+
+    a.hlt();
+    a.bytes().to_vec()
+}
+
+fn build_stub_info_named_ordinal_demo_payload() -> Vec<u8> {
+    use super::guest_sdk::*;
+    let mut a = GuestAsm::new();
+
+    // count
+    a.syscall_call0_status(SYSCALL_OP_GET_IMPORT_STUB_COUNT);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al(); // status
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // count
+
+    // stub0 ordinal (field 4)
+    a.syscall_call_status(SYSCALL_OP_GET_IMPORT_STUB_INFO, 0, 4);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // stub1 ordinal
+    a.syscall_call_status(SYSCALL_OP_GET_IMPORT_STUB_INFO, 1, 4);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
+
+    // stub0 hash low byte (field 5)
+    a.syscall_call_status(SYSCALL_OP_GET_IMPORT_STUB_INFO, 0, 5);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al(); // AL = low byte
+
+    // stub1 hash low byte
+    a.syscall_call_status(SYSCALL_OP_GET_IMPORT_STUB_INFO, 1, 5);
+    a.syscall_read_status_al();
+    a.debugcon_emit_al();
+    a.syscall_read_result_eax();
+    a.debugcon_emit_al();
 
     a.hlt();
     a.bytes().to_vec()

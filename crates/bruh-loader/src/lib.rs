@@ -760,6 +760,7 @@ pub struct Xex2LoadImage {
     pub pe_reloc_size: u32,
     pub pe_format: Option<u16>,
     pub pe_imports: Vec<PeImport>,
+    pub pe_exports: Vec<PeExport>,
 }
 
 /// Baut eine synthetische, unverschluesselte XEX2-POC-Datei (nur fuer Tests/Demo).
@@ -990,6 +991,12 @@ pub struct PeImport {
     pub dll: String,
     pub name: Option<String>,
     pub ordinal: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeExport {
+    pub name: String,
+    pub ordinal: u16,
 }
 
 pub fn parse_pe_imports(bytes: &[u8], pe_off: usize) -> Result<Vec<PeImport>> {
@@ -1233,6 +1240,60 @@ fn map_pe_image(bytes: &[u8], pe_off: usize) -> Result<(PeImagePlan, Vec<u8>)> {
     Ok((plan, image))
 }
 
+pub fn parse_pe_exports(bytes: &[u8], pe_off: usize) -> Result<Vec<PeExport>> {
+    let plan = parse_pe_image_plan(bytes, pe_off)?;
+    let coff = pe_off + 4;
+    let opt = coff + 20;
+    let magic = read_u16_le(bytes, opt).ok_or(Error::Parse("PE optional magic fehlt"))?;
+    let data_dirs_off = match magic {
+        0x10b => opt + 96,
+        0x20b => opt + 112,
+        _ => return Err(Error::Unsupported("PE optional header magic unbekannt")),
+    };
+    let export_rva = read_u32_le(bytes, data_dirs_off).unwrap_or(0);
+    let export_size = read_u32_le(bytes, data_dirs_off + 4).unwrap_or(0);
+    if export_rva == 0 || export_size == 0 {
+        return Ok(Vec::new());
+    }
+    let dir_off =
+        pe_rva_to_file_offset(&plan, pe_off, export_rva).ok_or(Error::Parse("export dir rva"))?;
+    if dir_off + 40 > bytes.len() {
+        return Err(Error::Parse("export dir out of bounds"));
+    }
+    let ordinal_base = read_u32_le(bytes, dir_off + 16).unwrap_or(0) as u16;
+    let number_of_names = read_u32_le(bytes, dir_off + 24).unwrap_or(0).min(512);
+    let names_rva = read_u32_le(bytes, dir_off + 32).unwrap_or(0);
+    let ordinals_rva = read_u32_le(bytes, dir_off + 36).unwrap_or(0);
+    if number_of_names == 0 || names_rva == 0 || ordinals_rva == 0 {
+        return Ok(Vec::new());
+    }
+    let names_off =
+        pe_rva_to_file_offset(&plan, pe_off, names_rva).ok_or(Error::Parse("export names rva"))?;
+    let ords_off = pe_rva_to_file_offset(&plan, pe_off, ordinals_rva)
+        .ok_or(Error::Parse("export ordinals rva"))?;
+    let mut out = Vec::new();
+    for i in 0..(number_of_names as usize) {
+        let name_rva = read_u32_le(bytes, names_off + i * 4).unwrap_or(0);
+        let ord_index = read_u16_le(bytes, ords_off + i * 2).unwrap_or(0);
+        if name_rva == 0 {
+            continue;
+        }
+        let Some(name_off) = pe_rva_to_file_offset(&plan, pe_off, name_rva) else {
+            continue;
+        };
+        let Some(name) = read_cstring(bytes, name_off, 128) else {
+            continue;
+        };
+        out.push(PeExport {
+            name,
+            ordinal: ordinal_base.wrapping_add(ord_index),
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name).then(a.ordinal.cmp(&b.ordinal)));
+    out.dedup();
+    Ok(out)
+}
+
 pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
     let idx = parse_xex2_index(bytes)?;
     let header = idx
@@ -1294,6 +1355,7 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
             None => 0,
         });
         let pe_imports = parse_pe_imports(bytes, pe_off).unwrap_or_default();
+        let pe_exports = parse_pe_exports(bytes, pe_off).unwrap_or_default();
         return Ok(Xex2LoadImage {
             entry,
             image_base,
@@ -1303,6 +1365,7 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
             pe_reloc_size: plan.reloc_size,
             pe_format,
             pe_imports,
+            pe_exports,
         });
     }
 
@@ -1319,6 +1382,7 @@ pub fn load_unencrypted_xex2_poc(bytes: &[u8]) -> Result<Xex2LoadImage> {
         pe_reloc_size: 0,
         pe_format: None,
         pe_imports: Vec::new(),
+        pe_exports: Vec::new(),
     })
 }
 
@@ -1508,6 +1572,16 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                     names.push(imp.dll.clone());
                                 }
                             }
+                            let named = pe_imports.iter().filter(|i| i.name.is_some()).count();
+                            let ordinal = pe_imports.iter().filter(|i| i.ordinal.is_some()).count();
+                            let dllonly = pe_imports
+                                .iter()
+                                .filter(|i| i.name.is_none() && i.ordinal.is_none())
+                                .count();
+                            plan.notes.push(format!(
+                                "pe-import-kinds: named={} ordinal={} dllonly={}",
+                                named, ordinal, dllonly
+                            ));
                             names.sort();
                             names.dedup();
                             if !names.is_empty() && plan.imports.is_empty() {
@@ -1520,6 +1594,23 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                 plan.notes.push(format!(
                                     "pe-imports-truncated: {} more",
                                     names.len() - 16
+                                ));
+                            }
+                        }
+                        if let Ok(exports) = parse_pe_exports(bytes, pe_off)
+                            && !exports.is_empty()
+                        {
+                            let preview: Vec<String> = exports
+                                .iter()
+                                .take(16)
+                                .map(|e| format!("{}@{}", e.name, e.ordinal))
+                                .collect();
+                            plan.notes
+                                .push(format!("pe-exports: {}", preview.join(",")));
+                            if exports.len() > 16 {
+                                plan.notes.push(format!(
+                                    "pe-exports-truncated: {} more",
+                                    exports.len() - 16
                                 ));
                             }
                         }
@@ -2224,6 +2315,7 @@ mod tests {
             pe_reloc_size: 0,
             pe_format: None,
             pe_imports: Vec::new(),
+            pe_exports: Vec::new(),
         };
         let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
         assert_eq!(load, 0x1000);
@@ -2241,6 +2333,7 @@ mod tests {
             pe_reloc_size: 0,
             pe_format: None,
             pe_imports: Vec::new(),
+            pe_exports: Vec::new(),
         };
         let (load, entry) = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap();
         assert_eq!(load, 0x7000);
@@ -2258,6 +2351,7 @@ mod tests {
             pe_reloc_size: 0,
             pe_format: None,
             pe_imports: Vec::new(),
+            pe_exports: Vec::new(),
         };
         let err = plan_xex2_poc_guest_mapping(&img, 0x10000, 0x7000).unwrap_err();
         assert_eq!(
@@ -2542,6 +2636,61 @@ fn boot_plan_plain_pe_xex2_reports_import_names_and_ordinals() {
             .iter()
             .any(|n| n.contains("pe-imports:") && n.contains("XamInputGetState"))
     );
+}
+
+#[test]
+fn parse_pe_exports_reads_names() {
+    let image_base: u32 = 0x0040_0000;
+    let mut pe = vec![0u8; 0x600];
+    pe[0..4].copy_from_slice(b"PE\0\0");
+    pe[4..6].copy_from_slice(&0x014cu16.to_le_bytes());
+    pe[6..8].copy_from_slice(&1u16.to_le_bytes());
+    pe[20..22].copy_from_slice(&224u16.to_le_bytes());
+    pe[22..24].copy_from_slice(&0x0102u16.to_le_bytes());
+    let opt = 24;
+    pe[opt..opt + 2].copy_from_slice(&0x10bu16.to_le_bytes());
+    pe[opt + 28..opt + 32].copy_from_slice(&image_base.to_le_bytes());
+    pe[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[opt + 56..opt + 60].copy_from_slice(&0x4000u32.to_le_bytes());
+    pe[opt + 60..opt + 64].copy_from_slice(&0x400u32.to_le_bytes());
+    // export dir (data dir 0) at RVA 0x2000
+    let dd0 = opt + 96;
+    pe[dd0..dd0 + 4].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[dd0 + 4..dd0 + 8].copy_from_slice(&0x40u32.to_le_bytes());
+    let sh = opt + 224;
+    pe[sh..sh + 8].copy_from_slice(b".rdata\0\0");
+    pe[sh + 8..sh + 12].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 12..sh + 16].copy_from_slice(&0x2000u32.to_le_bytes());
+    pe[sh + 16..sh + 20].copy_from_slice(&0x200u32.to_le_bytes());
+    pe[sh + 20..sh + 24].copy_from_slice(&0x400u32.to_le_bytes());
+    let r = 0x400usize;
+    // export directory
+    pe[r + 16..r + 20].copy_from_slice(&1u32.to_le_bytes()); // ordinal base
+    pe[r + 20..r + 24].copy_from_slice(&1u32.to_le_bytes()); // number of functions
+    pe[r + 24..r + 28].copy_from_slice(&2u32.to_le_bytes()); // number of names
+    pe[r + 28..r + 32].copy_from_slice(&0x2100u32.to_le_bytes()); // addr of functions
+    pe[r + 32..r + 36].copy_from_slice(&0x2104u32.to_le_bytes()); // addr of names
+    pe[r + 36..r + 40].copy_from_slice(&0x210Cu32.to_le_bytes()); // addr of name ordinals
+    // functions table (1 entry)
+    pe[r + 0x100..r + 0x104].copy_from_slice(&0x1111u32.to_le_bytes());
+    // names RVA table (2 entries)
+    pe[r + 0x104..r + 0x108].copy_from_slice(&0x2120u32.to_le_bytes());
+    pe[r + 0x108..r + 0x10C].copy_from_slice(&0x2130u32.to_le_bytes());
+    // ordinals table
+    pe[r + 0x10C..r + 0x10E].copy_from_slice(&0u16.to_le_bytes());
+    pe[r + 0x10E..r + 0x110].copy_from_slice(&0u16.to_le_bytes());
+    // names
+    let n1 = b"DoThing\0";
+    pe[r + 0x120..r + 0x120 + n1.len()].copy_from_slice(n1);
+    let n2 = b"AddThing\0";
+    pe[r + 0x130..r + 0x130 + n2.len()].copy_from_slice(n2);
+
+    let exports = parse_pe_exports(&pe, 0).unwrap();
+    assert_eq!(exports.len(), 2);
+    assert_eq!(exports[0].name, "AddThing");
+    assert_eq!(exports[1].name, "DoThing");
+    assert_eq!(exports[0].ordinal, 1);
 }
 
 #[test]
