@@ -301,6 +301,13 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Loader-Tests Parse-Fail + Summary:** Export-/Import-Parse-Failure-Tests prüfen zusätzlich `pe-summary:` (Mapped-PE-Summary bleibt trotz Dir-Parse-Fail).
 3. **[x] Loader-Test Minimal-Mapped-PE:** `boot_plan_plain_pe_xex2_mapped_minimal_pe_reports_summary_no_parse_failed` prüft mapped+summary ohne parse-failed Notes.
 4. **[x] Device-Tests Trace-Args:** Invalid/Unknown-Field GetTraceEntry prüft arg0/arg1/status/result; `trace_records_args_for_get_abi_version` prüft GetAbiVersion-Trace-Args.
+5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Loader not-mapped Diagnose präzisiert:** BootPlan unterscheidet `no pe_data_offset` vs. `no PE magic at pe_data_offset 0x...` (statt generischer Sammelnote).
+2. **[x] Loader-Test no-PE-magic:** `boot_plan_plain_pe_xex2_reports_not_mapped_when_no_pe_magic` erwartet spezifische Reason-Note.
+3. **[x] Loader-Test out-of-range Offset:** `boot_plan_plain_pe_xex2_reports_not_mapped_when_pe_offset_out_of_range` prüft spezifische Reason-Note.
+4. **[x] ABI-Doku aktualisiert:** `docs/xex2-homebrew-poc-abi.md` nennt die konkreten not-mapped Gründe.
 5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
