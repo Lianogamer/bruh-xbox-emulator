@@ -247,6 +247,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] Device-Test StubInfo-OOB + Unknown-Hash Trace:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` (Count=0, GetImportStubInfo OOB=4, CallImportStubByHash unknown=5, Trace-Sequenz).
 5. **[x] Tests/Plan-Sync:** BootPlan-Test prüft `pe-datadirs`/Import-Kinds/Section-Flags; Trace-Entry-Felder 3..5 (arg0/arg1/result) + ABI-Doku/Test ergänzt; Plan aktualisiert.
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Header-Metadaten strukturiert:** BootPlan-Felder `pe_machine/subsystem/timestamp/sizeof_headers/section_count/import_count/export_count` + `pe-header`-Note (plain-PE-XEX2).
+2. **[x] PE-Summary-Note/Inspect-Pfad:** `pe-summary`-Note im BootPlan (machine/subsys/sections/imports/exports/relocs) -> erscheint in Inspect/BootPlan-Output.
+3. **[x] Trace-Entry Invalid-Index/Field deterministisch:** Device-Test `trace_entry_invalid_index_and_unknown_field_are_deterministic` (OOB=4, unbekanntes Feld -> ok + u64::MAX low32).
+4. **[x] WHPX-Trace-Arg/Result-Golden:** `Flat32StubHashTraceDemo` erweitert (fragt Trace arg1/result ab); `golden_stub_hash_and_trace_query` aktualisiert.
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` + `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

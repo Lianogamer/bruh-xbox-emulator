@@ -285,7 +285,13 @@ impl IoDevice for SyscallDevice {
                         };
                         let status = self.last_status;
                         self.last_error = Some(e);
-                        self.push_trace(value, status, self.arg0 as u64, self.arg1 as u64, 0xffff_ffff);
+                        self.push_trace(
+                            value,
+                            status,
+                            self.arg0 as u64,
+                            self.arg1 as u64,
+                            0xffff_ffff,
+                        );
                         Ok(BusResult::Handled(0))
                     }
                 }
@@ -484,4 +490,30 @@ fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
     assert_eq!(trace[1].status, 4);
     assert_eq!(trace[2].op, SyscallOp::CallImportStubByHash as u32);
     assert_eq!(trace[2].status, 5);
+}
+
+#[test]
+fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+
+    // create one trace entry
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetAbiVersion as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+
+    // invalid index -> OutOfBounds
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 99).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetTraceEntry as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 4);
+
+    // unknown field -> ok, value u64::MAX (low32)
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 99).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetTraceEntry as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, u32::MAX);
 }

@@ -533,6 +533,13 @@ pub struct BootPlan {
     pub pe_reloc_rva: u32,
     pub pe_reloc_size: u32,
     pub pe_format: Option<u16>,
+    pub pe_machine: Option<u16>,
+    pub pe_subsystem: Option<u16>,
+    pub pe_timestamp: u32,
+    pub pe_sizeof_headers: u32,
+    pub pe_section_count: u32,
+    pub pe_import_count: u32,
+    pub pe_export_count: u32,
 }
 
 impl BootPlan {
@@ -1597,6 +1604,11 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             let opt = coff + 20;
                             let subsystem = read_u16_le(bytes, opt + 68).unwrap_or(0);
                             let sizeof_headers = read_u32_le(bytes, opt + 60).unwrap_or(0);
+                            plan.pe_machine = Some(machine);
+                            plan.pe_subsystem = Some(subsystem);
+                            plan.pe_timestamp = timestamp;
+                            plan.pe_sizeof_headers = sizeof_headers;
+                            plan.pe_section_count = pe.sections.len() as u32;
                             plan.notes.push(format!(
                                 "pe-header: machine=0x{machine:x} subsystem=0x{subsystem:x} timestamp=0x{timestamp:x} characteristics=0x{characteristics:x} sizeof_headers=0x{sizeof_headers:x}"
                             ));
@@ -1658,70 +1670,85 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                 }
                             }
                         }
-                        if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off)
-                            && !pe_imports.is_empty()
-                        {
-                            let dlls: Vec<String> = {
-                                let mut v: Vec<String> =
-                                    pe_imports.iter().map(|i| i.dll.clone()).collect();
-                                v.sort();
-                                v.dedup();
-                                v
-                            };
-                            plan.notes
-                                .push(format!("pe-import-dlls: {}", dlls.join(",")));
-                            let mut names = Vec::new();
-                            for imp in &pe_imports {
-                                if let Some(name) = &imp.name {
-                                    names.push(format!("{}!{}", imp.dll, name));
-                                } else if let Some(ord) = imp.ordinal {
-                                    names.push(format!("{}#{}", imp.dll, ord));
-                                } else {
-                                    names.push(imp.dll.clone());
+                        if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off) {
+                            plan.pe_import_count = pe_imports.len() as u32;
+                            if !pe_imports.is_empty() {
+                                let dlls: Vec<String> = {
+                                    let mut v: Vec<String> =
+                                        pe_imports.iter().map(|i| i.dll.clone()).collect();
+                                    v.sort();
+                                    v.dedup();
+                                    v
+                                };
+                                plan.notes
+                                    .push(format!("pe-import-dlls: {}", dlls.join(",")));
+                                let mut names = Vec::new();
+                                for imp in &pe_imports {
+                                    if let Some(name) = &imp.name {
+                                        names.push(format!("{}!{}", imp.dll, name));
+                                    } else if let Some(ord) = imp.ordinal {
+                                        names.push(format!("{}#{}", imp.dll, ord));
+                                    } else {
+                                        names.push(imp.dll.clone());
+                                    }
+                                }
+                                let named = pe_imports.iter().filter(|i| i.name.is_some()).count();
+                                let ordinal =
+                                    pe_imports.iter().filter(|i| i.ordinal.is_some()).count();
+                                let dllonly = pe_imports
+                                    .iter()
+                                    .filter(|i| i.name.is_none() && i.ordinal.is_none())
+                                    .count();
+                                plan.notes.push(format!(
+                                    "pe-import-kinds: named={} ordinal={} dllonly={}",
+                                    named, ordinal, dllonly
+                                ));
+                                names.sort();
+                                names.dedup();
+                                if !names.is_empty() && plan.imports.is_empty() {
+                                    plan.imports = names.clone();
+                                }
+                                let preview: Vec<String> = names.iter().take(16).cloned().collect();
+                                plan.notes
+                                    .push(format!("pe-imports: {}", preview.join(",")));
+                                if names.len() > 16 {
+                                    plan.notes.push(format!(
+                                        "pe-imports-truncated: {} more",
+                                        names.len() - 16
+                                    ));
                                 }
                             }
-                            let named = pe_imports.iter().filter(|i| i.name.is_some()).count();
-                            let ordinal = pe_imports.iter().filter(|i| i.ordinal.is_some()).count();
-                            let dllonly = pe_imports
-                                .iter()
-                                .filter(|i| i.name.is_none() && i.ordinal.is_none())
-                                .count();
-                            plan.notes.push(format!(
-                                "pe-import-kinds: named={} ordinal={} dllonly={}",
-                                named, ordinal, dllonly
-                            ));
-                            names.sort();
-                            names.dedup();
-                            if !names.is_empty() && plan.imports.is_empty() {
-                                plan.imports = names.clone();
-                            }
-                            let preview: Vec<String> = names.iter().take(16).cloned().collect();
-                            plan.notes
-                                .push(format!("pe-imports: {}", preview.join(",")));
-                            if names.len() > 16 {
-                                plan.notes.push(format!(
-                                    "pe-imports-truncated: {} more",
-                                    names.len() - 16
-                                ));
+                        }
+                        if let Ok(exports) = parse_pe_exports(bytes, pe_off) {
+                            plan.pe_export_count = exports.len() as u32;
+                            if !exports.is_empty() {
+                                let preview: Vec<String> = exports
+                                    .iter()
+                                    .take(16)
+                                    .map(|e| format!("{}@{}", e.name, e.ordinal))
+                                    .collect();
+                                plan.notes
+                                    .push(format!("pe-exports: {}", preview.join(",")));
+                                if exports.len() > 16 {
+                                    plan.notes.push(format!(
+                                        "pe-exports-truncated: {} more",
+                                        exports.len() - 16
+                                    ));
+                                }
                             }
                         }
-                        if let Ok(exports) = parse_pe_exports(bytes, pe_off)
-                            && !exports.is_empty()
-                        {
-                            let preview: Vec<String> = exports
-                                .iter()
-                                .take(16)
-                                .map(|e| format!("{}@{}", e.name, e.ordinal))
-                                .collect();
-                            plan.notes
-                                .push(format!("pe-exports: {}", preview.join(",")));
-                            if exports.len() > 16 {
-                                plan.notes.push(format!(
-                                    "pe-exports-truncated: {} more",
-                                    exports.len() - 16
-                                ));
-                            }
-                        }
+                    }
+                    if plan.pe_format.is_some() {
+                        plan.notes.push(format!(
+                            "pe-summary: machine=0x{:x} subsys=0x{:x} sections={} imports={} exports={} relocs(rva=0x{:x},size=0x{:x})",
+                            plan.pe_machine.unwrap_or(0),
+                            plan.pe_subsystem.unwrap_or(0),
+                            plan.pe_section_count,
+                            plan.pe_import_count,
+                            plan.pe_export_count,
+                            plan.pe_reloc_rva,
+                            plan.pe_reloc_size,
+                        ));
                     }
                     let stubs = plan.import_stub_resolutions();
                     let stub_known = stubs.iter().filter(|s| s.status == "stub").count();
@@ -2759,6 +2786,15 @@ fn boot_plan_plain_pe_xex2_reports_import_names_and_ordinals() {
             .iter()
             .any(|n| n.contains("pe-datadirs:") && n.contains("import@"))
     );
+    assert!(plan.notes.iter().any(|n| n.contains("pe-header: machine=")));
+    assert!(
+        plan.notes.iter().any(|n| n.contains("pe-summary:")
+            && n.contains("imports=2")
+            && n.contains("exports=0"))
+    );
+    assert_eq!(plan.pe_machine, Some(0x014c));
+    assert_eq!(plan.pe_import_count, 2);
+    assert_eq!(plan.pe_export_count, 0);
 }
 
 #[test]
