@@ -53,6 +53,8 @@ Für `load_unencrypted_xex2_poc` (nur dieser Pfad):
 - Optional Header EntryRVA/ImageBase/SizeOfImage werden für Mapping/Entry verwendet.
 - BootPlan/Inspect melden Section-Namen/Flags (`R/W/X`) und DataDir-Summaries nur als POC-Report (keine Enforcement).
 - Bei PE-Magic ohne parsebares PE liefert BootPlan eine `pe-image: parse-failed (...)` Diagnose-Note.
+- Bei erfolgreichem Plain-PE-Mapping liefert BootPlan `pe-image: mapped` plus `pe-summary`.
+- Wenn kein Plain-PE gemappt wurde (ohne spezifischen Parse-Fehler), liefert BootPlan `pe-image: not-mapped (...)`.
 - Import/Export-Parse-Fehler werden als `pe-imports: parse-failed (...)` / `pe-exports: parse-failed (...)` gemeldet (best-effort, kein Abbruch des gesamten Reports).
 - Nicht unterstützt: Signatur, Verschlüsselung/Kompression, Authenticode, echte Loader-Semantik.
 

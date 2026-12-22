@@ -2270,6 +2270,13 @@ fn main() {
                                     .find(|n| n.starts_with("pe-image: parse-failed"))
                                 {
                                     println!("PE: {n}");
+                                } else if insp
+                                    .boot_plan
+                                    .notes
+                                    .iter()
+                                    .any(|n| n.starts_with("pe-image: not-mapped"))
+                                {
+                                    println!("PE: pe-image: not-mapped");
                                 }
                                 for n in &insp.boot_plan.notes {
                                     if n.starts_with("pe-imports: parse-failed")

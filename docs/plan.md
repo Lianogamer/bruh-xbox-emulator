@@ -273,7 +273,14 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Not-Mapped-Note nicht doppeln:** generische `pe-image: not-mapped` Note nur wenn keine spezifische `pe-image:` Diagnose vorliegt.
 3. **[x] Loader-Test Parse-Failure:** `boot_plan_plain_pe_xex2_reports_parse_failure_note` prüft parse-failed Note ohne generisches not-mapped.
 4. **[x] Device-Test Trace-Args für StubInfo/TraceQuery:** `trace_records_args_for_stubinfo_and_trace_query` prüft arg0/arg1/result für GetImportStubInfo und GetTraceEntry.
-5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` um parse-failed/Report-Semantik ergänzt; Plan aktualisiert.
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` um parse-failed/Report-Semantik ergänzt; Plan aktualisiert.5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` um parse-failed/Report-Semantik ergänzt; Plan aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Loader BootPlan `pe-image: mapped`:** Bei erfolgreichem Plain-PE-Mapping schreibt BootPlan explizit `pe-image: mapped` (symmetrisch zu not-mapped/parse-failed).
+2. **[x] Loader-Test mapped-Note:** `boot_plan_plain_pe_xex2_reports_import_names_and_ordinals` prüft `pe-image: mapped`.
+3. **[x] Device-Test GetTraceCount-Trace:** `trace_records_zero_args_for_get_trace_count` prüft arg0/arg1/status/result für GetTraceCount-Trace-Eintrag.
+4. **[x] Inspect not-mapped Diagnose:** `bruh inspect` zeigt `PE: pe-image: not-mapped` wenn kein Plain-PE gemappt wurde (ohne parse-failed).
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` präzisiert mapped/not-mapped/parse-failed Report-Semantik; Plan aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
 1. **[x] Import/Export-Parse-Failure Notes:** BootPlan meldet `pe-imports: parse-failed (<error>)` / `pe-exports: parse-failed (<error>)` statt silent drop (best-effort).

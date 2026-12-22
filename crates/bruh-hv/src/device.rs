@@ -539,6 +539,26 @@ fn trace_records_args_for_stubinfo_and_trace_query() {
 }
 
 #[test]
+fn trace_records_zero_args_for_get_trace_count() {
+    let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    let mut dev = SyscallDevice::new(kernel);
+
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetTraceCount as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, 0);
+
+    let e = dev.kernel.syscall_trace.back().unwrap();
+    assert_eq!(e.op, SyscallOp::GetTraceCount as u32);
+    assert_eq!(e.arg0, 0);
+    assert_eq!(e.arg1, 0);
+    assert_eq!(e.status, 0);
+    assert_eq!(e.result, 0);
+}
+
+#[test]
 fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
     let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
     let mut dev = SyscallDevice::new(kernel);

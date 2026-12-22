@@ -1778,6 +1778,7 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                         }
                     }
                     if plan.pe_format.is_some() {
+                        plan.notes.push("pe-image: mapped".into());
                         plan.notes.push(format!(
                             "pe-summary: machine=0x{:x} subsys=0x{:x} sections={} imports={} exports={} relocs(rva=0x{:x},size=0x{:x})",
                             plan.pe_machine.unwrap_or(0),
@@ -2839,6 +2840,7 @@ fn boot_plan_plain_pe_xex2_reports_import_names_and_ordinals() {
     assert_eq!(plan.pe_machine, Some(0x014c));
     assert_eq!(plan.pe_import_count, 2);
     assert_eq!(plan.pe_export_count, 0);
+    assert!(plan.notes.iter().any(|n| n == "pe-image: mapped"));
 }
 
 #[test]
