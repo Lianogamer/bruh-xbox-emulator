@@ -486,10 +486,14 @@ fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
     assert_eq!(trace.len(), 3);
     assert_eq!(trace[0].op, SyscallOp::GetImportStubCount as u32);
     assert_eq!(trace[0].status, 0);
+    assert_eq!(trace[0].result, 0);
     assert_eq!(trace[1].op, SyscallOp::GetImportStubInfo as u32);
     assert_eq!(trace[1].status, 4);
+    assert_eq!(trace[1].arg0, 99);
     assert_eq!(trace[2].op, SyscallOp::CallImportStubByHash as u32);
     assert_eq!(trace[2].status, 5);
+    assert_eq!(trace[2].arg0, 0xDEAD_BEEF);
+    assert_eq!(trace[2].result, 0xffff_ffff);
 }
 
 #[test]

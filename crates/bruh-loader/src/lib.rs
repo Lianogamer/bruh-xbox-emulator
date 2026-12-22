@@ -943,6 +943,7 @@ pub fn plan_xex2_poc_guest_mapping(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PeSectionMap {
+    name: String,
     virtual_address: u32,
     virtual_size: u32,
     raw_ptr: u32,
@@ -1186,7 +1187,16 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
             read_u32_le(bytes, off + 20).ok_or(Error::Parse("PE section raw ptr fehlt"))?;
         let characteristics =
             read_u32_le(bytes, off + 36).ok_or(Error::Parse("PE section characteristics fehlt"))?;
+        let name_bytes = bytes.get(off..off + 8).unwrap_or(&[0; 8]);
+        let name_len = name_bytes.iter().position(|b| *b == 0).unwrap_or(8);
+        let name = String::from_utf8_lossy(&name_bytes[..name_len]).to_string();
+        let name = if name.is_empty() {
+            format!("sec{i}")
+        } else {
+            name
+        };
         sections.push(PeSectionMap {
+            name,
             virtual_address,
             virtual_size,
             raw_ptr,
@@ -1633,8 +1643,8 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                     flags.push('-');
                                 }
                                 plan.notes.push(format!(
-                                    "pe-section[{}]: va=0x{:x} vsize=0x{:x} raw=0x{:x} flags={}",
-                                    i, s.virtual_address, s.virtual_size, s.raw_size, flags
+                                    "pe-section[{}]: name={} va=0x{:x} vsize=0x{:x} raw=0x{:x} flags={}",
+                                    i, s.name, s.virtual_address, s.virtual_size, s.raw_size, flags
                                 ));
                             }
                             if let Ok(dd) = parse_pe_data_directories(bytes, pe_off) {
@@ -1760,6 +1770,11 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             plan.pe_reloc_rva,
                             plan.pe_reloc_size,
                         ));
+                    } else {
+                        plan.notes.push(
+                            "pe-image: not-mapped (no plain PE at pe_data_offset or parse failed)"
+                                .into(),
+                        );
                     }
                     let stubs = plan.import_stub_resolutions();
                     let stub_known = stubs.iter().filter(|s| s.status == "stub").count();

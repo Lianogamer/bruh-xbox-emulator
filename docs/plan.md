@@ -261,6 +261,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] WHPX-Golden Trace-Arg0:** `golden_stub_hash_and_trace_query` prüft zusätzlich Trace-arg0(hash low byte) neben arg1/result.
 5. **[x] Doku Layout-Contract:** `docs/xex2-homebrew-poc-abi.md` um minimalen synthetischen PE-in-XEX2-Layout-Contract ergänzt; Plan aktualisiert.
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Section-Namen im BootPlan:** Section-Name (`.text`/`.rdata`/Fallback `secN`) wird geparst und in `pe-section[...]` Notes ausgegeben.
+2. **[x] Diagnose-Note bei fehlendem PE-Mapping:** Wenn kein Plain-PE an `pe_data_offset` gemappt wurde, setzt BootPlan `pe-image: not-mapped (...)`.
+3. **[x] Trace-Args bei Unknown-StubHash (Device):** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` prüft zusätzlich arg0/result (hash/0xffff_ffff) und OutOfBounds-arg0.
+4. **[x] WHPX-Golden Unknown-Hash Trace-Args:** `golden_unknown_stub_hash_error_and_trace` prüft zusätzlich `trace[0].arg0==0xDEAD_BEEF` und `trace[0].result==0xffff_ffff`.
+5. **[x] Doku Referenzinput:** `docs/xex2-homebrew-poc-abi.md` ergänzt „Homebrew-Referenzinput benötigt (legal)“ (Source/Build-Provenienz, keine Retail/Keys).
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

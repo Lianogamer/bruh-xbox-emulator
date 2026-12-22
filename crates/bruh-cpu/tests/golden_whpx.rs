@@ -1691,6 +1691,8 @@ fn golden_unknown_stub_hash_error_and_trace() {
     let trace = &syscall.borrow().kernel.syscall_trace;
     assert_eq!(trace[0].op, bruh_hv::SyscallOp::CallImportStubByHash as u32);
     assert_eq!(trace[0].status, 5);
+    assert_eq!(trace[0].arg0, 0xDEAD_BEEF);
+    assert_eq!(trace[0].result, 0xffff_ffff);
 }
 
 fn make_pe32_with_imports(

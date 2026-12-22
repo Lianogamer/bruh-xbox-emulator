@@ -53,6 +53,13 @@ Für `load_unencrypted_xex2_poc` (nur dieser Pfad):
 - Optional Header EntryRVA/ImageBase/SizeOfImage werden für Mapping/Entry verwendet.
 - Nicht unterstützt: Signatur, Verschlüsselung/Kompression, Authenticode, echte Loader-Semantik.
 
+## Homebrew-Referenzinput (benötigt, legal)
+Für den nächsten realen Exit-Pfad wird ein **legaler, vom Nutzer bereitgestellter** Homebrew-Referenzinput benötigt (kein Retail, keine Keys, kein geschützter Inhalt).
+- Bevorzugt: Source + reproduzierbarer Build (damit Hash/Fixture kontrolliert ist).
+- Alternativ: unverschlüsseltes, frei verteilbares XEX2/PE-Testartefakt mit dokumentierter Build-Provenienz.
+- Erwartete Metadaten: Entry, ImageBase, Segment/Section-Layout, Import-Namen/Ordinals, erwartete Debugcon/Trace-Ausgabe.
+- Zweck: Loader/Stub/Trace-Goldens gegen ein reales, aber legales Artefakt kalibrieren (nicht „5 kaufbare Titel“).
+
 ## Nicht-Ziele dieses Contracts
 - Retail-XEX/XVC-Kompatibilität
 - Netzwerk/Live/DRM
