@@ -233,6 +233,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] WHPX-Golden StubInfo/Autoseed:** `golden_xex2_plain_pe_import_name_ordinal_stubinfo_autoseed` (PE name+ordinal Imports -> BootPlan IDs -> Kernel-Autoseed -> StubInfo count/ordinal/hash sichtbar).
 5. **[x] Plan-Sync:** `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Section-Flags-Metadaten:** `PeSectionMap.characteristics` geparst; BootPlan ergänzt `pe-section[i]: va/vsize/raw/flags=R/W/X/-` (read-only Report, keine Enforcement).
+2. **[x] Import-Kind-Summary:** BootPlan ergänzt `pe-import-kinds: named/ordinal/dllonly` für plain-PE-XEX2-Imports.
+3. **[x] Export-Report-Test:** `parse_pe_exports_reads_names` prüft auch BootPlan-`pe-exports`-Note beim synthetischen XEX2-PE.
+4. **[x] BootPlan-Report-Assertions:** `boot_plan_plain_pe_xex2_reports_import_names_and_ordinals` prüft zusätzlich Import-Kinds + Section-Flags-Note.
+5. **[x] Plan-Sync:** `docs/plan.md` aktualisiert (POC-Grenzen unverändert).
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

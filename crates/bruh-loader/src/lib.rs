@@ -940,6 +940,7 @@ struct PeSectionMap {
     virtual_size: u32,
     raw_ptr: u32,
     raw_size: u32,
+    characteristics: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1176,11 +1177,14 @@ fn parse_pe_image_plan(bytes: &[u8], pe_off: usize) -> Result<PeImagePlan> {
             read_u32_le(bytes, off + 16).ok_or(Error::Parse("PE section raw size fehlt"))?;
         let raw_ptr =
             read_u32_le(bytes, off + 20).ok_or(Error::Parse("PE section raw ptr fehlt"))?;
+        let characteristics =
+            read_u32_le(bytes, off + 36).ok_or(Error::Parse("PE section characteristics fehlt"))?;
         sections.push(PeSectionMap {
             virtual_address,
             virtual_size,
             raw_ptr,
             raw_size,
+            characteristics,
         });
     }
     Ok(PeImagePlan {
@@ -1549,6 +1553,25 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                                 plan.pe_reloc_size,
                                 plan.pe_format.unwrap_or(0)
                             ));
+                            for (i, s) in pe.sections.iter().enumerate() {
+                                let mut flags = String::new();
+                                if s.characteristics & 0x4000_0000 != 0 {
+                                    flags.push('R');
+                                }
+                                if s.characteristics & 0x8000_0000 != 0 {
+                                    flags.push('W');
+                                }
+                                if s.characteristics & 0x2000_0000 != 0 {
+                                    flags.push('X');
+                                }
+                                if flags.is_empty() {
+                                    flags.push('-');
+                                }
+                                plan.notes.push(format!(
+                                    "pe-section[{}]: va=0x{:x} vsize=0x{:x} raw=0x{:x} flags={}",
+                                    i, s.virtual_address, s.virtual_size, s.raw_size, flags
+                                ));
+                            }
                         }
                         if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off)
                             && !pe_imports.is_empty()
@@ -2636,6 +2659,16 @@ fn boot_plan_plain_pe_xex2_reports_import_names_and_ordinals() {
             .iter()
             .any(|n| n.contains("pe-imports:") && n.contains("XamInputGetState"))
     );
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("pe-import-kinds: named=1 ordinal=1 dllonly=0"))
+    );
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("pe-section[0]:") && n.contains("flags="))
+    );
 }
 
 #[test]
@@ -2691,6 +2724,24 @@ fn parse_pe_exports_reads_names() {
     assert_eq!(exports[0].name, "AddThing");
     assert_eq!(exports[1].name, "DoThing");
     assert_eq!(exports[0].ordinal, 1);
+
+    // same PE wrapped in synthetic XEX2 should surface export notes in boot plan
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; pe_off as usize + pe.len()];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+    xex[0x14..0x18].copy_from_slice(&1u32.to_be_bytes());
+    let k1 = (0x0101u32 << 8) | 0x01;
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    xex[pe_off as usize..].copy_from_slice(&pe);
+    let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("pe-exports:") && n.contains("AddThing@1"))
+    );
 }
 
 #[test]
