@@ -268,6 +268,13 @@ Golden-Frame-Vergleich im CI.
 4. **[x] WHPX-Golden Unknown-Hash Trace-Args:** `golden_unknown_stub_hash_error_and_trace` prüft zusätzlich `trace[0].arg0==0xDEAD_BEEF` und `trace[0].result==0xffff_ffff`.
 5. **[x] Doku Referenzinput:** `docs/xex2-homebrew-poc-abi.md` ergänzt „Homebrew-Referenzinput benötigt (legal)“ (Source/Build-Provenienz, keine Retail/Keys).
 
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] PE-Parse-Fehlerursache im BootPlan:** bei vorhandenem PE-Magic aber ungültigem PE setzt BootPlan `pe-image: parse-failed (<error>)` (statt nur generisch).
+2. **[x] Not-Mapped-Note nicht doppeln:** generische `pe-image: not-mapped` Note nur wenn keine spezifische `pe-image:` Diagnose vorliegt.
+3. **[x] Loader-Test Parse-Failure:** `boot_plan_plain_pe_xex2_reports_parse_failure_note` prüft parse-failed Note ohne generisches not-mapped.
+4. **[x] Device-Test Trace-Args für StubInfo/TraceQuery:** `trace_records_args_for_stubinfo_and_trace_query` prüft arg0/arg1/result für GetImportStubInfo und GetTraceEntry.
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` um parse-failed/Report-Semantik ergänzt; Plan aktualisiert.
+
 **Entscheidungen (Update):** Solo-Dev. Series X|S von Anfang an mitdenken (Architektur/Loader/Kernel-Pfade nicht One-only festnageln). Referenz-Homebrew/Titel für Phase 5 bleibt offen (muss legal/user-provided sein).
 
 **Exit (real, weiterhin offen):** Mind. 5 kaufbare Titel laufen spielbar (Menue + Gameplay + Ton + Input), dokumentiert.

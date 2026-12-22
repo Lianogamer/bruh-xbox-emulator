@@ -1600,95 +1600,101 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                     if let Some(pe_off) = pe_off
                         && bytes.get(pe_off..pe_off + 4) == Some(b"PE\0\0")
                     {
-                        if let Ok(pe) = parse_pe_image_plan(bytes, pe_off) {
-                            plan.pe_reloc_rva = pe.reloc_rva;
-                            plan.pe_reloc_size = pe.reloc_size;
-                            plan.pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
-                                Some(b) => u16::from_le_bytes([b[0], b[1]]),
-                                None => 0,
-                            });
-                            let coff = pe_off + 4;
-                            let machine = read_u16_le(bytes, coff).unwrap_or(0);
-                            let timestamp = read_u32_le(bytes, coff + 4).unwrap_or(0);
-                            let characteristics = read_u16_le(bytes, coff + 18).unwrap_or(0);
-                            let opt = coff + 20;
-                            let subsystem = read_u16_le(bytes, opt + 68).unwrap_or(0);
-                            let sizeof_headers = read_u32_le(bytes, opt + 60).unwrap_or(0);
-                            plan.pe_machine = Some(machine);
-                            plan.pe_subsystem = Some(subsystem);
-                            plan.pe_timestamp = timestamp;
-                            plan.pe_sizeof_headers = sizeof_headers;
-                            plan.pe_section_count = pe.sections.len() as u32;
-                            plan.notes.push(format!(
+                        match parse_pe_image_plan(bytes, pe_off) {
+                            Ok(pe) => {
+                                plan.pe_reloc_rva = pe.reloc_rva;
+                                plan.pe_reloc_size = pe.reloc_size;
+                                plan.pe_format = Some(match bytes.get(pe_off + 24..pe_off + 26) {
+                                    Some(b) => u16::from_le_bytes([b[0], b[1]]),
+                                    None => 0,
+                                });
+                                let coff = pe_off + 4;
+                                let machine = read_u16_le(bytes, coff).unwrap_or(0);
+                                let timestamp = read_u32_le(bytes, coff + 4).unwrap_or(0);
+                                let characteristics = read_u16_le(bytes, coff + 18).unwrap_or(0);
+                                let opt = coff + 20;
+                                let subsystem = read_u16_le(bytes, opt + 68).unwrap_or(0);
+                                let sizeof_headers = read_u32_le(bytes, opt + 60).unwrap_or(0);
+                                plan.pe_machine = Some(machine);
+                                plan.pe_subsystem = Some(subsystem);
+                                plan.pe_timestamp = timestamp;
+                                plan.pe_sizeof_headers = sizeof_headers;
+                                plan.pe_section_count = pe.sections.len() as u32;
+                                plan.notes.push(format!(
                                 "pe-header: machine=0x{machine:x} subsystem=0x{subsystem:x} timestamp=0x{timestamp:x} characteristics=0x{characteristics:x} sizeof_headers=0x{sizeof_headers:x}"
                             ));
-                            plan.notes.push(format!(
-                                "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
-                                plan.pe_reloc_rva,
-                                plan.pe_reloc_size,
-                                plan.pe_format.unwrap_or(0)
-                            ));
-                            for (i, s) in pe.sections.iter().enumerate() {
-                                let mut flags = String::new();
-                                if s.characteristics & 0x4000_0000 != 0 {
-                                    flags.push('R');
-                                }
-                                if s.characteristics & 0x8000_0000 != 0 {
-                                    flags.push('W');
-                                }
-                                if s.characteristics & 0x2000_0000 != 0 {
-                                    flags.push('X');
-                                }
-                                if flags.is_empty() {
-                                    flags.push('-');
-                                }
                                 plan.notes.push(format!(
+                                    "pe-reloc: rva=0x{:x} size=0x{:x} format=0x{:x}",
+                                    plan.pe_reloc_rva,
+                                    plan.pe_reloc_size,
+                                    plan.pe_format.unwrap_or(0)
+                                ));
+                                for (i, s) in pe.sections.iter().enumerate() {
+                                    let mut flags = String::new();
+                                    if s.characteristics & 0x4000_0000 != 0 {
+                                        flags.push('R');
+                                    }
+                                    if s.characteristics & 0x8000_0000 != 0 {
+                                        flags.push('W');
+                                    }
+                                    if s.characteristics & 0x2000_0000 != 0 {
+                                        flags.push('X');
+                                    }
+                                    if flags.is_empty() {
+                                        flags.push('-');
+                                    }
+                                    plan.notes.push(format!(
                                     "pe-section[{}]: name={} va=0x{:x} vsize=0x{:x} raw=0x{:x} flags={}",
                                     i, s.name, s.virtual_address, s.virtual_size, s.raw_size, flags
                                 ));
-                            }
-                            if let Ok(dd) = parse_pe_data_directories(bytes, pe_off) {
-                                if !dd.is_empty() {
-                                    let preview: Vec<String> = dd
-                                        .iter()
-                                        .take(8)
-                                        .map(|(n, rva, sz)| format!("{n}@0x{rva:x}+0x{sz:x}"))
-                                        .collect();
-                                    plan.notes
-                                        .push(format!("pe-datadirs: {}", preview.join(",")));
                                 }
-                                for (name, rva, size) in &dd {
-                                    if *rva == 0 || *size == 0 {
-                                        continue;
+                                if let Ok(dd) = parse_pe_data_directories(bytes, pe_off) {
+                                    if !dd.is_empty() {
+                                        let preview: Vec<String> = dd
+                                            .iter()
+                                            .take(8)
+                                            .map(|(n, rva, sz)| format!("{n}@0x{rva:x}+0x{sz:x}"))
+                                            .collect();
+                                        plan.notes
+                                            .push(format!("pe-datadirs: {}", preview.join(",")));
                                     }
-                                    let end = (*rva as u64).saturating_add(*size as u64);
-                                    let in_section = pe.sections.iter().any(|s| {
-                                        let span = std::cmp::max(s.virtual_size, s.raw_size) as u64;
-                                        let sec_start = s.virtual_address as u64;
-                                        let sec_end = sec_start.saturating_add(span);
-                                        (*rva as u64) >= sec_start && end <= sec_end
-                                    });
-                                    let in_image = end <= pe.size_of_image as u64;
-                                    if matches!(
-                                        name.as_str(),
-                                        "import" | "export" | "basereloc" | "debug"
-                                    ) && !in_section
-                                        && !in_image
-                                    {
-                                        plan.notes.push(format!(
+                                    for (name, rva, size) in &dd {
+                                        if *rva == 0 || *size == 0 {
+                                            continue;
+                                        }
+                                        let end = (*rva as u64).saturating_add(*size as u64);
+                                        let in_section = pe.sections.iter().any(|s| {
+                                            let span =
+                                                std::cmp::max(s.virtual_size, s.raw_size) as u64;
+                                            let sec_start = s.virtual_address as u64;
+                                            let sec_end = sec_start.saturating_add(span);
+                                            (*rva as u64) >= sec_start && end <= sec_end
+                                        });
+                                        let in_image = end <= pe.size_of_image as u64;
+                                        if matches!(
+                                            name.as_str(),
+                                            "import" | "export" | "basereloc" | "debug"
+                                        ) && !in_section
+                                            && !in_image
+                                        {
+                                            plan.notes.push(format!(
                                             "pe-datadir-warning: {name} rva=0x{rva:x} size=0x{size:x} outside-image"
                                         ));
-                                    } else if matches!(
-                                        name.as_str(),
-                                        "import" | "export" | "basereloc" | "debug"
-                                    ) && !in_section
-                                        && in_image
-                                    {
-                                        plan.notes.push(format!(
+                                        } else if matches!(
+                                            name.as_str(),
+                                            "import" | "export" | "basereloc" | "debug"
+                                        ) && !in_section
+                                            && in_image
+                                        {
+                                            plan.notes.push(format!(
                                             "pe-datadir-note: {name} rva=0x{rva:x} size=0x{size:x} header-range"
                                         ));
+                                        }
                                     }
                                 }
+                            }
+                            Err(e) => {
+                                plan.notes.push(format!("pe-image: parse-failed ({e})"));
                             }
                         }
                         if let Ok(pe_imports) = parse_pe_imports(bytes, pe_off) {
@@ -1770,7 +1776,7 @@ pub fn build_boot_plan(format: PackageFormat, bytes: &[u8], source_name: &str) -
                             plan.pe_reloc_rva,
                             plan.pe_reloc_size,
                         ));
-                    } else {
+                    } else if !plan.notes.iter().any(|n| n.starts_with("pe-image:")) {
                         plan.notes.push(
                             "pe-image: not-mapped (no plain PE at pe_data_offset or parse failed)"
                                 .into(),
@@ -2941,4 +2947,32 @@ fn parse_pe_imports_reads_names_and_ordinals() {
     assert_eq!(imports[0].dll, "xam.xex");
     assert_eq!(imports[0].name.as_deref(), Some("XamInputGetState"));
     assert_eq!(imports[1].ordinal, Some(5));
+}
+
+#[test]
+fn boot_plan_plain_pe_xex2_reports_parse_failure_note() {
+    let pe_off: u32 = 0x200;
+    let mut xex = vec![0u8; 0x240];
+    xex[0..4].copy_from_slice(b"XEX2");
+    xex[0x08..0x0C].copy_from_slice(&pe_off.to_be_bytes());
+    xex[0x10..0x14].copy_from_slice(&0x80u32.to_be_bytes());
+    xex[0x14..0x18].copy_from_slice(&1u32.to_be_bytes());
+    let k1 = (0x0101u32 << 8) | 0x01;
+    xex[0x18..0x1C].copy_from_slice(&k1.to_be_bytes());
+    xex[0x1C..0x20].copy_from_slice(&0x0040_1000u32.to_be_bytes());
+    // PE magic present but header is invalid/truncated
+    xex[pe_off as usize..pe_off as usize + 4].copy_from_slice(b"PE\0\0");
+
+    let plan = build_boot_plan(PackageFormat::Xex, &xex, "synthetic.xex");
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("pe-image: parse-failed"))
+    );
+    assert!(
+        !plan
+            .notes
+            .iter()
+            .any(|n| n == "pe-image: not-mapped (no plain PE at pe_data_offset or parse failed)")
+    );
 }

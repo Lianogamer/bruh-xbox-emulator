@@ -51,6 +51,8 @@ Für `load_unencrypted_xex2_poc` (nur dieser Pfad):
 - Sections: `raw_ptr/raw_size/virtual_address/virtual_size` müssen in File/Image-Bounds passen (bounded Mapping).
 - Data Directories (optional, read-only Report): Import/Export/BaseReloc/Debug werden nur gemeldet/geparst wenn RVA+Size plausibel.
 - Optional Header EntryRVA/ImageBase/SizeOfImage werden für Mapping/Entry verwendet.
+- BootPlan/Inspect melden Section-Namen/Flags (`R/W/X`) und DataDir-Summaries nur als POC-Report (keine Enforcement).
+- Bei PE-Magic ohne parsebares PE liefert BootPlan eine `pe-image: parse-failed (...)` Diagnose-Note.
 - Nicht unterstützt: Signatur, Verschlüsselung/Kompression, Authenticode, echte Loader-Semantik.
 
 ## Homebrew-Referenzinput (benötigt, legal)

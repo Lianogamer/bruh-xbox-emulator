@@ -497,6 +497,46 @@ fn stubinfo_out_of_bounds_and_unknown_hash_are_traced() {
 }
 
 #[test]
+fn trace_records_args_for_stubinfo_and_trace_query() {
+    let mut kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
+    kernel.import_stubs.push(crate::syscall::ImportStubEntry {
+        name: "xboxkrnl.exe".into(),
+        status: "stub".into(),
+        stub_addr: 0xFFFF_0000,
+        ordinal: 7,
+        name_hash: 0x1122_3344,
+    });
+    let mut dev = SyscallDevice::new(kernel);
+
+    // GetImportStubInfo(index=0, field=4/ordinal)
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 4).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetImportStubInfo as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, 7);
+
+    // GetTraceEntry(index=0, field=0/op)
+    dev.io_write(SYSCALL_PORT_ARG0, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_ARG1, 4, 0).unwrap();
+    dev.io_write(SYSCALL_PORT_OP, 4, SyscallOp::GetTraceEntry as u32)
+        .unwrap();
+    assert_eq!(dev.last_status, 0);
+    assert_eq!(dev.last_result, SyscallOp::GetImportStubInfo as u32);
+
+    let t0 = &dev.kernel.syscall_trace[0];
+    assert_eq!(t0.op, SyscallOp::GetImportStubInfo as u32);
+    assert_eq!(t0.arg0, 0);
+    assert_eq!(t0.arg1, 4);
+    assert_eq!(t0.result, 7);
+    let t1 = &dev.kernel.syscall_trace[1];
+    assert_eq!(t1.op, SyscallOp::GetTraceEntry as u32);
+    assert_eq!(t1.arg0, 0);
+    assert_eq!(t1.arg1, 0);
+    assert_eq!(t1.result, SyscallOp::GetImportStubInfo as u32 as u64);
+}
+
+#[test]
 fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
     let kernel = KernelState::new(bruh_core::GuestVirt(0x1000_0000), 0x1000).unwrap();
     let mut dev = SyscallDevice::new(kernel);
