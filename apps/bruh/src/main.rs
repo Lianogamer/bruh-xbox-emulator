@@ -2253,6 +2253,7 @@ fn main() {
                                     println!("Blocker: {b}");
                                 }
                                 if insp.boot_plan.pe_format.is_some() {
+                                    println!("PE: pe-image: mapped");
                                     println!(
                                         "PE: machine=0x{:x} subsys=0x{:x} sections={} imports={} exports={} reloc_rva=0x{:x} reloc_size=0x{:x}",
                                         insp.boot_plan.pe_machine.unwrap_or(0),

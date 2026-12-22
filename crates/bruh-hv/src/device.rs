@@ -608,6 +608,7 @@ fn trace_entry_invalid_index_and_unknown_field_are_deterministic() {
     assert_eq!(t_invalid.status, 4);
     assert_eq!(t_invalid.arg0, 99);
     assert_eq!(t_invalid.arg1, 0);
+    assert_eq!(t_invalid.result, 0xffff_ffff);
     let t_unknown_field = &dev.kernel.syscall_trace[2];
     assert_eq!(t_unknown_field.op, SyscallOp::GetTraceEntry as u32);
     assert_eq!(t_unknown_field.status, 0);

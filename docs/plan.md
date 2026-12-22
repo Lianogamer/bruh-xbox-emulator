@@ -294,6 +294,13 @@ Golden-Frame-Vergleich im CI.
 2. **[x] Import-Parse-Failure-Test geschärft:** prüft zusätzlich `pe-summary:` (Mapped-PE-Summary bleibt trotz Import-Descriptor-Parse-Fail).
 3. **[x] Device-Test Trace invalid-index/unknown-field Args:** `trace_entry_invalid_index_and_unknown_field_are_deterministic` prüft arg0/arg1/status/result (unknown-field result `u64::MAX`).
 4. **[x] Device-Test GetAbiVersion Trace-Args:** `trace_records_args_for_get_abi_version` prüft arg0/arg1/status/result für GetAbiVersion.
+5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Inspect mapped-Status explizit:** `bruh inspect` gibt bei gemapptem Plain-PE zusätzlich `PE: pe-image: mapped` aus (symmetrisch zu not-mapped/parse-failed).
+2. **[x] Loader-Tests Parse-Fail + Summary:** Export-/Import-Parse-Failure-Tests prüfen zusätzlich `pe-summary:` (Mapped-PE-Summary bleibt trotz Dir-Parse-Fail).
+3. **[x] Loader-Test Minimal-Mapped-PE:** `boot_plan_plain_pe_xex2_mapped_minimal_pe_reports_summary_no_parse_failed` prüft mapped+summary ohne parse-failed Notes.
+4. **[x] Device-Tests Trace-Args:** Invalid/Unknown-Field GetTraceEntry prüft arg0/arg1/status/result; `trace_records_args_for_get_abi_version` prüft GetAbiVersion-Trace-Args.
 5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
