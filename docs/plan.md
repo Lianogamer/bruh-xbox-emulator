@@ -311,6 +311,13 @@ Golden-Frame-Vergleich im CI.
 5. **[x] Plan-Sync:** Blockstatus in `docs/plan.md` aktualisiert.
 
 **Nächster 5er-Block (POC-Härtung, abgeschlossen):**
+1. **[x] Loader not-mapped Gründe verfeinert:** unterscheidet `pe_data_offset is zero` / `no PE magic at pe_data_offset 0x...` / `no xex header`.
+2. **[x] Loader-Test zero-offset:** `boot_plan_plain_pe_xex2_reports_not_mapped_when_pe_data_offset_is_zero`.
+3. **[x] Loader-Test out-of-range Offset:** prüft spezifische Reason-Note (`0xfffff000`).
+4. **[x] Loader-Test no-PE-magic:** prüft spezifische Reason-Note (`0x200`).
+5. **[x] ABI/Plan-Sync:** `docs/xex2-homebrew-poc-abi.md` + `docs/plan.md` aktualisiert.
+
+**Nächster 5er-Block (POC-Härtung, abgeschlossen):**
 1. **[x] Import/Export-Parse-Failure Notes:** BootPlan meldet `pe-imports: parse-failed (<error>)` / `pe-exports: parse-failed (<error>)` statt silent drop (best-effort).
 2. **[x] Loader-Tests Parse-Failure/Not-Mapped:** `boot_plan_plain_pe_xex2_reports_export_parse_failure_note`, `boot_plan_plain_pe_xex2_reports_import_parse_failure_note`, `boot_plan_plain_pe_xex2_reports_not_mapped_when_no_pe_magic`.
 3. **[x] Device-Test Unknown-Hash arg1:** `stubinfo_out_of_bounds_and_unknown_hash_are_traced` prüft zusätzlich `arg1==0` beim Unknown-StubHash Trace-Eintrag.
